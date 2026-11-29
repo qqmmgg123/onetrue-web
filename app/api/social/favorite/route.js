@@ -35,7 +35,8 @@ export async function GET(request) {
   for (const r of rows || []) {
     const id = String(r?.id || "");
     if (!id) continue;
-    if (String(r.kind || "") !== "article") {
+    const rk = String(r.kind || "");
+    if (rk !== "insight" && rk !== "article") {
       byId[id] = {
         id,
         title: String(r.title || "").trim() || "已下架的文章",

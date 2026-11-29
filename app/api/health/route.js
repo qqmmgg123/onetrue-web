@@ -35,7 +35,7 @@ export async function GET() {
   try {
     // 轻量请求：listed 文章 1 条（anon RLS 可读）
     await restGet(
-      "/notes?select=id&kind=eq.article&listing_status=eq.listed&deleted_at=is.null&limit=1",
+      "/notes?select=id&kind=eq.insight&listing_status=eq.listed&deleted_at=is.null&limit=1",
     );
     return NextResponse.json({
       ok: true,

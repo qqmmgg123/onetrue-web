@@ -1,12 +1,9 @@
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { readAccessToken } from "../../../lib/server/session";
-import {
-  authGetUser,
-  fetchProfileServer,
-  hasServerSupabase,
-} from "../../../lib/server/supabase";
+import { authGetUser, hasServerSupabase } from "../../../lib/server/supabase";
 import { restGet, restPost } from "../../../lib/server/rest";
+import { normalizeNoteKind } from "../../../lib/ai-plain";
 import { resolveNoteTitleForSave } from "../../../lib/format";
 import {
   NOTE_SELECT,
@@ -33,12 +30,14 @@ export async function GET(request) {
     const url = new URL(request.url);
     const limitRaw = Number(url.searchParams.get("limit") || 40);
     const offsetRaw = Number(url.searchParams.get("offset") || 0);
-    const kind = String(url.searchParams.get("kind") || "").trim();
+    const kindRaw = String(url.searchParams.get("kind") || "").trim();
+    const kind = kindRaw ? normalizeNoteKind(kindRaw) || kindRaw : "";
+    const parentUuid = String(url.searchParams.get("parentUuid") || "").trim();
     const limit = Math.min(100, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 40));
     const offset = Math.max(0, Number.isFinite(offsetRaw) ? offsetRaw : 0);
     const order =
-      kind === "memo"
-        ? "order=sort_order.asc,updated_at.desc"
+      parentUuid || kind === "practice"
+        ? "order=sort_order.asc,updated_at.asc"
         : "order=updated_at.desc";
     const params = [
       `select=${NOTE_SELECT}`,
@@ -49,6 +48,12 @@ export async function GET(request) {
       `offset=${offset}`,
     ];
     if (kind) params.push(`kind=eq.${encodeURIComponent(kind)}`);
+    if (parentUuid) {
+      params.push(`parent_uuid=eq.${encodeURIComponent(parentUuid)}`);
+    } else if (kind === "insight") {
+      // 顶层感悟列表不含章节
+      params.push("parent_uuid=is.null");
+    }
     const rows = await restGet(`/notes?${params.join("&")}`, {
       accessToken: token,
     });
@@ -67,7 +72,7 @@ export async function GET(request) {
   }
 }
 
-/** 新建笔记；kind=note|memo|schedule|article；可 listingStatus=listed 上架 */
+/** 新建笔记；kind=thought|practice|insight；可 listingStatus=listed 上架 */
 export async function POST(request) {
   if (!hasServerSupabase()) {
     return NextResponse.json({ error: "未配置" }, { status: 503 });
@@ -87,16 +92,8 @@ export async function POST(request) {
     return NextResponse.json({ error: "无效 JSON" }, { status: 400 });
   }
 
-  const kind = String(body.kind || "note").trim() || "note";
-  if (kind === "admonition") {
-    const profile = await fetchProfileServer(user.id, token);
-    if (!profile?.isAdmin) {
-      return NextResponse.json(
-        { error: "仅管理员可推荐谏言" },
-        { status: 403 },
-      );
-    }
-  }
+  const kind =
+    normalizeNoteKind(body.kind, { fallbackThought: true }) || "thought";
   const text = String(body.body || "");
   const format = String(body.format || "quill");
   const title = resolveNoteTitleForSave({
@@ -106,11 +103,7 @@ export async function POST(request) {
     format,
   });
   const listingStatus =
-    kind === "admonition" ||
-    body.listingStatus === "listed" ||
-    body.list === true
-      ? "listed"
-      : "draft";
+    body.listingStatus === "listed" || body.list === true ? "listed" : "draft";
   const city = String(body.city || "").trim();
   const now = new Date().toISOString();
   const id = body.id || randomUUID();
@@ -122,16 +115,12 @@ export async function POST(request) {
   if (!text.trim() && !title) {
     return NextResponse.json({ error: "请填写标题或正文" }, { status: 400 });
   }
-  if ((kind === "schedule" || kind === "article") && !String(body.title || "").trim()) {
-    return NextResponse.json(
-      { error: kind === "schedule" ? "日常必须填写标题" : "文章必须填写标题" },
-      { status: 400 },
-    );
+  if (kind === "insight" && !String(body.title || "").trim()) {
+    return NextResponse.json({ error: "感悟必须填写标题" }, { status: 400 });
   }
 
   const recur = recurFieldsFromBody(body, { kind });
-  if (kind === "schedule") {
-    if (!scheduleAt) scheduleAt = now;
+  if (kind === "practice" && scheduleAt) {
     if (recur.remind_offset_min < 0) {
       remindAt = null;
     } else if (body.remindAt == null || body.remindAt === "") {
@@ -139,24 +128,64 @@ export async function POST(request) {
         new Date(scheduleAt).getTime() - recur.remind_offset_min * 60000;
       remindAt = new Date(ms).toISOString();
     }
-  } else if (kind === "memo") {
+  } else if (kind !== "practice") {
     scheduleAt = null;
-    // 备忘：不提醒则 remindAt 为空
-    if (body.noRemind === true || body.remindOffsetMin === -1) {
-      remindAt = null;
-    }
+    remindAt = null;
   } else {
     scheduleAt = null;
     remindAt = null;
+    Object.assign(recur, recurFieldsFromBody({}, { kind: "thought" }));
   }
 
   const sortOrderRaw = body.sortOrder ?? body.sort_order;
-  const sortOrder = Number.isFinite(Number(sortOrderRaw))
+  // Postgres int4：钳制，避免 -Date.now() 溢出导致 502
+  let sortOrder = Number.isFinite(Number(sortOrderRaw))
     ? Math.trunc(Number(sortOrderRaw))
     : 0;
+  if (sortOrder > 2147483647) sortOrder = 2147483647;
+  if (sortOrder < -2147483648) sortOrder = -2147483648;
+
+  const parentUuidRaw = body.parentUuid ?? body.parent_uuid ?? null;
+  const parentUuid = parentUuidRaw
+    ? String(parentUuidRaw).trim() || null
+    : null;
+  const isChapter = Boolean(parentUuid);
+
+  if (isChapter) {
+    if (kind !== "insight") {
+      return NextResponse.json(
+        { error: "章节必须是感悟类型" },
+        { status: 400 },
+      );
+    }
+    const parents = await restGet(
+      `/notes?select=id,owner_id,kind,deleted_at&id=eq.${encodeURIComponent(parentUuid)}&owner_id=eq.${user.id}&deleted_at=is.null&limit=1`,
+      { accessToken: token },
+    );
+    const parent = Array.isArray(parents) ? parents[0] : null;
+    if (!parent || parent.kind !== "insight") {
+      return NextResponse.json({ error: "父感悟不存在" }, { status: 400 });
+    }
+    // 追加章节：若未指定 sort_order，接到末尾
+    if (sortOrderRaw == null || sortOrderRaw === "") {
+      try {
+        const sibs = await restGet(
+          `/notes?select=sort_order&parent_uuid=eq.${encodeURIComponent(parentUuid)}&deleted_at=is.null&order=sort_order.desc&limit=1`,
+          { accessToken: token },
+        );
+        const top = Array.isArray(sibs) ? sibs[0] : null;
+        const max = top?.sort_order == null ? 0 : Number(top.sort_order) || 0;
+        sortOrder = max + 1;
+      } catch (_) {
+        sortOrder = 1;
+      }
+    }
+  }
 
   const coverUrl =
-    kind === "article" ? String(body.coverUrl ?? body.cover_url ?? "").trim() : "";
+    kind === "insight" && !isChapter
+      ? String(body.coverUrl ?? body.cover_url ?? "").trim()
+      : "";
 
   const row = {
     id,
@@ -165,16 +194,13 @@ export async function POST(request) {
     title,
     body: text,
     format,
-    listing_status:
-      kind === "article" || kind === "admonition" ? listingStatus : "draft",
-    city,
+    listing_status: kind === "insight" ? listingStatus : "draft",
+    city: isChapter ? "" : city,
     cover_url: coverUrl,
+    parent_uuid: parentUuid,
     updated_at: now,
     listed_at:
-      (kind === "article" || kind === "admonition") &&
-      listingStatus === "listed"
-        ? now
-        : null,
+      kind === "insight" && listingStatus === "listed" ? now : null,
     schedule_at: scheduleAt,
     remind_at: remindAt,
     sort_order: sortOrder,

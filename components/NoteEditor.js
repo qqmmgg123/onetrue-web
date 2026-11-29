@@ -7,7 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { createNote, deleteNote, updateNote } from "../lib/api";
+import {
+  createNote,
+  deleteNote,
+  fetchChapters,
+  updateNote,
+} from "../lib/api";
 import { apiUploadNoteImage } from "../lib/client-api";
 import { mediaDisplayUrl } from "../lib/media-url";
 import { resolveNoteTitleForSave } from "../lib/format";
@@ -43,13 +48,13 @@ import {
   toDatetimeLocalValue,
   weekdayToByDay,
 } from "../lib/note-recur";
-import { useAuth } from "./AuthProvider";
 import NoteAiPanel from "./NoteAiPanel";
+import QuillBodyView from "./QuillBodyView";
 import QuillEditorField from "./QuillEditorField";
 import VoiceMicButton from "./VoiceMicButton";
 
 function initialOffset(note, kind) {
-  if (kind !== "schedule") return 0;
+  if (kind !== "practice") return 0;
   if (note?.remindOffsetMin != null) return Number(note.remindOffsetMin);
   if (note?.remindAt == null && note?.scheduleAt) return -1;
   return 0;
@@ -57,29 +62,21 @@ function initialOffset(note, kind) {
 
 export function kindNoun(kind) {
   switch (kind) {
-    case "memo":
-      return "备忘";
-    case "schedule":
-      return "日常";
-    case "article":
-      return "文章";
-    case "admonition":
-      return "谏言";
+    case "practice":
+      return "践行";
+    case "insight":
+      return "感悟";
     default:
-      return "笔记";
+      return "念头";
   }
 }
 
 export function kindActionLabel(kind) {
   switch (kind) {
-    case "memo":
+    case "practice":
       return "添加";
-    case "schedule":
-      return "安排";
-    case "article":
+    case "insight":
       return "发布";
-    case "admonition":
-      return "推荐";
     default:
       return "保存";
   }
@@ -87,29 +84,25 @@ export function kindActionLabel(kind) {
 
 export function kindHint(kind) {
   switch (kind) {
-    case "memo":
-      return "将笔记添加到备忘";
-    case "schedule":
-      return "将笔记安排到日常";
-    case "article":
-      return "将笔记发布到阅读";
-    case "admonition":
-      return "推荐到谏言";
+    case "practice":
+      return "写下当下可践行的重要事项";
+    case "insight":
+      return "分享你觉察到的与感悟";
     default:
       return "记录你的念头和思绪";
   }
 }
 
+function titlePlaceholder(kind) {
+  return kind === "insight" ? "标题（必填）" : "标题（可选）";
+}
+
 function busyLabel(kind) {
   switch (kind) {
-    case "memo":
+    case "practice":
       return "正在添加…";
-    case "schedule":
-      return "正在安排…";
-    case "article":
+    case "insight":
       return "正在发布…";
-    case "admonition":
-      return "正在推荐…";
     default:
       return "正在保存…";
   }
@@ -121,19 +114,23 @@ const NoteEditor = forwardRef(function NoteEditor(
     onCreated,
     onSaved,
     onDeleted,
+    onAddChapter,
+    onOpenChapter,
     toast,
     initialScheduleAt = null,
     initialRemindAt = null,
     initialKind = null,
+    initialParentUuid = null,
   },
   ref,
 ) {
-  const { isAdmin } = useAuth();
   const editing = Boolean(note?.id);
   const defaultKind =
-    note?.kind ||
-    initialKind ||
-    (initialScheduleAt ? "schedule" : "note");
+    normalizeNoteKind(note?.kind || initialKind, { fallbackThought: true }) ||
+    (initialScheduleAt ? "practice" : "thought");
+  const parentUuid =
+    note?.parentUuid || initialParentUuid || null;
+  const isChapter = Boolean(parentUuid);
 
   const [title, setTitle] = useState(note?.title || "");
   const [bodyOps, setBodyOps] = useState(null);
@@ -142,25 +139,56 @@ const NoteEditor = forwardRef(function NoteEditor(
   const [bodyFormat] = useState(note?.format || kStoredQuill);
   const [kind, setKind] = useState(defaultKind);
   const [city, setCity] = useState(note?.city || "");
-  const [coverUrl, setCoverUrl] = useState(note?.coverUrl || "");
+  const [coverUrl, setCoverUrl] = useState(
+    isChapter ? "" : note?.coverUrl || "",
+  );
   const [busy, setBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewPayload, setPreviewPayload] = useState(null);
+  const [chapters, setChapters] = useState([]);
+  const [tocOpen, setTocOpen] = useState(false);
+  const [chaptersLoading, setChaptersLoading] = useState(false);
   const quillRef = useRef(null);
   const editorLocked = busy || aiBusy;
   const micRef = useRef(null);
   const voiceInserting = useRef(false);
   const aiRefKey = note?.id || `draft:${defaultKind}`;
 
+  async function reloadChapters() {
+    if (!note?.id || kind !== "insight" || isChapter) {
+      setChapters([]);
+      return;
+    }
+    setChaptersLoading(true);
+    try {
+      const list = await fetchChapters(note.id);
+      setChapters(list || []);
+    } catch (_) {
+      setChapters([]);
+    } finally {
+      setChaptersLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    reloadChapters();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note?.id, kind, isChapter]);
+
   function stopMicOnKeyboard() {
     if (voiceInserting.current) return;
     micRef.current?.stopIfActive?.();
   }
 
+  const [scheduleEnabled, setScheduleEnabled] = useState(() =>
+    Boolean(note?.scheduleAt || initialScheduleAt),
+  );
   const [scheduleLocal, setScheduleLocal] = useState(() =>
     toDatetimeLocalValue(
       note?.scheduleAt ||
         initialScheduleAt ||
-        (defaultKind === "schedule" ? new Date() : null),
+        (scheduleEnabled ? new Date() : null),
     ),
   );
   const [remindOffsetMin, setRemindOffsetMin] = useState(() =>
@@ -212,6 +240,7 @@ const NoteEditor = forwardRef(function NoteEditor(
       kind: overrides.kind ?? kind,
       city: String(overrides.city ?? city ?? "").trim(),
       coverUrl: String(overrides.coverUrl ?? coverUrl ?? "").trim(),
+      scheduleEnabled: overrides.scheduleEnabled ?? scheduleEnabled,
       scheduleLocal: overrides.scheduleLocal ?? scheduleLocal,
       remindOffsetMin: overrides.remindOffsetMin ?? remindOffsetMin,
       recurFreq: overrides.recurFreq ?? recurFreq,
@@ -273,11 +302,12 @@ const NoteEditor = forwardRef(function NoteEditor(
     return {
       kind,
       title,
-      schedule_at: scheduleLocal
-        ? fromDatetimeLocalValue(scheduleLocal)?.toISOString() || null
-        : null,
+      schedule_at:
+        kind === "practice" && scheduleEnabled && scheduleLocal
+          ? fromDatetimeLocalValue(scheduleLocal)?.toISOString() || null
+          : null,
       remind_at: (() => {
-        if (kind !== "schedule") return null;
+        if (kind !== "practice" || !scheduleEnabled) return null;
         const sched = fromDatetimeLocalValue(scheduleLocal);
         const r = remindAtFromOffset(sched, remindOffsetMin);
         return r ? r.toISOString() : null;
@@ -291,8 +321,7 @@ const NoteEditor = forwardRef(function NoteEditor(
       recur_count:
         recurEndMode === "count" ? parseInt(recurCount, 10) || null : null,
       remind_offset_min: remindOffsetMin,
-      // 文章/谏言发布即可见
-      listed: kind === "article" || kind === "admonition",
+      listed: kind === "insight",
       city,
     };
   }
@@ -403,14 +432,17 @@ const NoteEditor = forwardRef(function NoteEditor(
         case "set_note_options": {
           if (args.kind != null && String(args.kind).trim()) {
             const raw = String(args.kind).trim();
-            const k = normalizeNoteKind(raw, { allowAdmonition: isAdmin });
+            const k = normalizeNoteKind(raw);
             if (k) {
               setKind(k);
-              if (k === "schedule" && !scheduleLocal) {
-                setScheduleLocal(toDatetimeLocalValue(new Date()));
+              if (k === "practice" && initialScheduleAt) {
+                setScheduleEnabled(true);
+                if (!scheduleLocal) {
+                  setScheduleLocal(toDatetimeLocalValue(initialScheduleAt));
+                }
+              } else if (k !== "practice") {
+                setScheduleEnabled(false);
               }
-            } else if (/admonition|谏言/i.test(raw) && !isAdmin) {
-              tips.push("谏言仅管理员可设");
             } else {
               tips.push(`未识别的类型「${raw}」`);
             }
@@ -424,9 +456,9 @@ const NoteEditor = forwardRef(function NoteEditor(
           }
           if (args.remind_at != null) {
             const raw = String(args.remind_at || "").trim();
-            const asSchedule =
-              String(args.kind || kind).trim() === "schedule";
-            if (asSchedule) {
+            const asPractice =
+              normalizeNoteKind(args.kind || kind) === "practice";
+            if (asPractice && scheduleEnabled) {
               if (!raw) {
                 setRemindOffsetMin(-1);
               } else {
@@ -469,14 +501,13 @@ const NoteEditor = forwardRef(function NoteEditor(
             const m = Number(args.remind_offset_min);
             setRemindOffsetMin(Number.isFinite(m) && m < 0 ? -1 : m || 0);
           }
-          // listed：文章/谏言保存时强制上架；AI 要求上架时切到文章
           if (args.listed != null) {
             const on =
               args.listed === true ||
               args.listed === 1 ||
               String(args.listed) === "true";
-            if (on && kind !== "article" && kind !== "admonition") {
-              setKind("article");
+            if (on && kind !== "insight") {
+              setKind("insight");
             }
           }
           tips.push("已更新笔记选项");
@@ -548,19 +579,9 @@ const NoteEditor = forwardRef(function NoteEditor(
       toast?.(`请填写标题或正文`);
       throw new Error("请填写标题或正文");
     }
-    if (
-      (kind === "schedule" || kind === "article") &&
-      !String(title).trim()
-    ) {
-      toast?.(kind === "schedule" ? "日常必须填写标题" : "文章必须填写标题");
+    if (kind === "insight" && !String(title).trim()) {
+      toast?.("感悟必须填写标题");
       throw new Error("标题必填");
-    }
-    if (kind === "schedule") {
-      const scheduleAt = fromDatetimeLocalValue(scheduleLocal);
-      if (!scheduleAt) {
-        toast?.("请填写日常时间");
-        throw new Error("请填写日常时间");
-      }
     }
 
     setBusy(true);
@@ -577,45 +598,53 @@ const NoteEditor = forwardRef(function NoteEditor(
         body: storedBody,
         format: kStoredQuill,
         kind,
-        city,
-        coverUrl: kind === "article" ? String(coverUrl || "").trim() : "",
-        // 文章发布即可见（不再单独「上架」）
-        listingStatus:
-          kind === "article" || kind === "admonition" ? "listed" : "draft",
+        city: isChapter ? "" : city,
+        coverUrl:
+          kind === "insight" && !isChapter
+            ? String(coverUrl || "").trim()
+            : "",
+        listingStatus: kind === "insight" ? "listed" : "draft",
       };
-      // 新备忘插到最前
-      if (!editing && kind === "memo") {
-        payload.sortOrder = -Date.now();
+      if (isChapter) {
+        payload.parentUuid = parentUuid;
+      }
+      if (!editing && kind === "practice" && !scheduleEnabled) {
+        payload.sortOrder = -Math.floor(Date.now() / 1000);
       }
 
-      if (kind === "schedule") {
+      if (kind === "practice" && scheduleEnabled) {
         const scheduleAt =
           fromDatetimeLocalValue(scheduleLocal) ||
-          (initialScheduleAt ? new Date(initialScheduleAt) : new Date());
-        payload.scheduleAt = scheduleAt.toISOString();
-        payload.remindOffsetMin = remindOffsetMin;
-        const freq = normalizeRecurFreq(recurFreq);
-        payload.recurFreq = freq === kRecurOnce ? "" : freq;
-        payload.recurByday =
-          freq === kRecurWeekly
-            ? recurByday || weekdayToByDay(scheduleAt)
-            : null;
-        if (freq !== kRecurOnce && recurEndMode === "until" && recurUntilLocal) {
-          payload.recurUntil = new Date(
-            `${recurUntilLocal}T23:59:00`,
-          ).toISOString();
-          payload.recurCount = null;
-        } else if (freq !== kRecurOnce && recurEndMode === "count") {
-          const c = parseInt(recurCount, 10);
-          payload.recurCount = Number.isFinite(c) && c > 0 ? c : 10;
-          payload.recurUntil = null;
+          (initialScheduleAt ? new Date(initialScheduleAt) : null);
+        if (scheduleAt) {
+          payload.scheduleAt = scheduleAt.toISOString();
+          payload.remindOffsetMin = remindOffsetMin;
+          const freq = normalizeRecurFreq(recurFreq);
+          payload.recurFreq = freq === kRecurOnce ? "" : freq;
+          payload.recurByday =
+            freq === kRecurWeekly
+              ? recurByday || weekdayToByDay(scheduleAt)
+              : null;
+          if (freq !== kRecurOnce && recurEndMode === "until" && recurUntilLocal) {
+            payload.recurUntil = new Date(
+              `${recurUntilLocal}T23:59:00`,
+            ).toISOString();
+            payload.recurCount = null;
+          } else if (freq !== kRecurOnce && recurEndMode === "count") {
+            const c = parseInt(recurCount, 10);
+            payload.recurCount = Number.isFinite(c) && c > 0 ? c : 10;
+            payload.recurUntil = null;
+          } else {
+            payload.recurUntil = null;
+            payload.recurCount = null;
+          }
+          const remind = remindAtFromOffset(scheduleAt, remindOffsetMin);
+          payload.remindAt = remind ? remind.toISOString() : null;
         } else {
-          payload.recurUntil = null;
-          payload.recurCount = null;
+          payload.scheduleAt = null;
+          payload.remindAt = null;
         }
-        const remind = remindAtFromOffset(scheduleAt, remindOffsetMin);
-        payload.remindAt = remind ? remind.toISOString() : null;
-      } else if (kind === "memo") {
+      } else if (kind === "practice") {
         payload.scheduleAt = null;
         payload.remindAt = null;
         payload.noRemind = true;
@@ -642,7 +671,7 @@ const NoteEditor = forwardRef(function NoteEditor(
       toast?.(
         editing
           ? `已${kindActionLabel(kind)}`
-          : kind === "note"
+          : kind === "thought"
             ? "已保存"
             : `已${kindActionLabel(kind)}`,
       );
@@ -677,41 +706,9 @@ const NoteEditor = forwardRef(function NoteEditor(
 
   return (
     <div className="note-editor-split">
+      <div className="note-editor-main-scroll">
       <div className="panel note-editor-main">
-        {!lockedFromCal ? (
-          <div className="field">
-            <label>类型</label>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {[
-                ["note", "笔记"],
-                ["memo", "备忘"],
-                ["schedule", "日常"],
-                ["article", "文章"],
-                ...(isAdmin ? [["admonition", "谏言"]] : []),
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={`btn ghost ${kind === id ? "on" : ""}`}
-                  disabled={editorLocked}
-                  onClick={() => {
-                    if (editorLocked) return;
-                    setKind(id);
-                    if (id === "schedule" && !scheduleLocal) {
-                      setScheduleLocal(toDatetimeLocalValue(new Date()));
-                    }
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="field-hint">{kindHint(kind)}</p>
-          </div>
-        ) : null}
-
         <div className="field">
-          <label>标题</label>
           <input
             value={title}
             disabled={editorLocked}
@@ -719,15 +716,14 @@ const NoteEditor = forwardRef(function NoteEditor(
               setTitle(e.target.value);
               stopMicOnKeyboard();
             }}
-            placeholder={
-              kind === "article" || kind === "schedule" ? "必填" : "可选"
-            }
+            placeholder={titlePlaceholder(kind)}
+            aria-label="标题"
           />
         </div>
 
-        {kind === "article" ? (
+        {kind === "insight" && !isChapter ? (
           <div className="field article-cover-field">
-            <label>封面</label>
+            <label>封面（与发布后阅读页同为 16:9）</label>
             <div className="article-cover-picker">
               {coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -772,14 +768,70 @@ const NoteEditor = forwardRef(function NoteEditor(
           </div>
         ) : null}
 
+        {kind === "insight" && !isChapter ? (
+          <div className="field insight-chapters-field">
+            <div className="insight-chapters-bar">
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={editorLocked}
+                onClick={() => {
+                  if (!note?.id) {
+                    toast?.("请先保存感悟，再添加章节");
+                    return;
+                  }
+                  onAddChapter?.(note);
+                }}
+              >
+                添加章节
+              </button>
+              {chapters.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={editorLocked || chaptersLoading}
+                  onClick={() => setTocOpen((v) => !v)}
+                >
+                  {tocOpen ? "收起目录" : `目录（${chapters.length}）`}
+                </button>
+              ) : null}
+            </div>
+            {tocOpen && chapters.length > 0 ? (
+              <ol className="insight-chapter-toc">
+                {chapters.map((c, i) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      className="insight-chapter-toc-item"
+                      disabled={editorLocked}
+                      onClick={() => onOpenChapter?.(c, note)}
+                    >
+                      <span className="idx">{i + 1}</span>
+                      <span className="ttl">{c.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+            {kind === "insight" && !isChapter && chapters.length > 0 ? (
+              <p className="hint" style={{ marginTop: 8 }}>
+                有章节时，本篇正文可作为简介 / 序言；读者从目录进入各章。
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="field">
-          <label>正文</label>
           <div className="quill-with-mic">
             <QuillEditorField
               ref={quillRef}
               body={bodySeed}
               format={bodyFormat}
-              placeholder="写点什么…"
+              placeholder={
+                isChapter
+                  ? "写这一章的内容…"
+                  : kindHint(kind)
+              }
               readOnly={editorLocked}
               onChange={(ops) => {
                 setBodyOps(ops);
@@ -807,7 +859,34 @@ const NoteEditor = forwardRef(function NoteEditor(
           </div>
         </div>
 
-        {kind === "schedule" ? (
+        {kind === "practice" ? (
+          <div
+            className="field"
+            style={
+              editorLocked
+                ? { opacity: 0.55, pointerEvents: "none" }
+                : undefined
+            }
+          >
+            <label>
+              <input
+                type="checkbox"
+                checked={scheduleEnabled}
+                disabled={editorLocked || lockedFromCal}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  setScheduleEnabled(on);
+                  if (on && !scheduleLocal) {
+                    setScheduleLocal(toDatetimeLocalValue(new Date()));
+                  }
+                }}
+              />{" "}
+              排期到日历
+            </label>
+          </div>
+        ) : null}
+
+        {kind === "practice" && scheduleEnabled ? (
           <div
             className="schedule-opts"
             style={
@@ -817,7 +896,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             }
           >
             <div className="field">
-              <label>日常时间</label>
+              <label>日程时间</label>
               <input
                 type="datetime-local"
                 value={scheduleLocal}
@@ -934,6 +1013,34 @@ const NoteEditor = forwardRef(function NoteEditor(
         ) : null}
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {kind === "insight" ? (
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={busy || aiBusy}
+              onClick={() => {
+                const ops = quillRef.current?.getOps?.() ?? bodyOps;
+                const stored =
+                  ops != null
+                    ? bodyToStorage(ops)
+                    : String(bodySeed || "") || bodyToStorage([{ insert: "\n" }]);
+                const resolved = resolveNoteTitleForSave({
+                  kind: "insight",
+                  title,
+                  body: stored,
+                  format: kStoredQuill,
+                });
+                setPreviewPayload({
+                  title: resolved || String(title || "").trim() || "感悟",
+                  body: stored,
+                  coverUrl: String(coverUrl || "").trim(),
+                });
+                setPreviewOpen(true);
+              }}
+            >
+              预览
+            </button>
+          ) : null}
           <button
             className="btn"
             type="button"
@@ -954,6 +1061,50 @@ const NoteEditor = forwardRef(function NoteEditor(
           ) : null}
         </div>
       </div>
+      </div>
+
+      {previewOpen && previewPayload ? (
+        <div
+          className="article-preview-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="文章预览"
+          onClick={() => setPreviewOpen(false)}
+        >
+          <div
+            className="article-preview-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="article-preview-head">
+              <strong>预览（发布后效果）</strong>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setPreviewOpen(false)}
+              >
+                关闭
+              </button>
+            </div>
+            <div className="article-preview-body reader">
+              {previewPayload.coverUrl ? (
+                <div className="reader-cover">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={mediaDisplayUrl(previewPayload.coverUrl)}
+                    alt=""
+                  />
+                </div>
+              ) : null}
+              <h1 className="article-preview-title">{previewPayload.title}</h1>
+              <QuillBodyView
+                body={previewPayload.body}
+                format={kStoredQuill}
+                emptyText="（正文为空）"
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <aside className="note-editor-aside">
         <NoteAiPanel

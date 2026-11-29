@@ -13,11 +13,18 @@ export default function ArticleFeed({
   removeTitle = "移除",
   emptyText = "暂无文章",
   footTimeOf,
+  /** false 时不包 explore-column（外层已居中时用） */
+  wrapColumn = true,
 }) {
+  const empty = <div className="empty">{emptyText}</div>;
   if (!articles?.length) {
-    return <div className="empty">{emptyText}</div>;
+    return wrapColumn ? (
+      <div className="explore-column">{empty}</div>
+    ) : (
+      empty
+    );
   }
-  return (
+  const grid = (
     <div className="feed-grid">
       {articles.map((a) => {
         const author = profiles?.[a.ownerId];
@@ -87,5 +94,10 @@ export default function ArticleFeed({
         );
       })}
     </div>
+  );
+  return wrapColumn ? (
+    <div className="explore-column">{grid}</div>
+  ) : (
+    grid
   );
 }

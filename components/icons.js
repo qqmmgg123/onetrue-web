@@ -130,6 +130,18 @@ export function IconMore() {
   );
 }
 
+/** 记持 / 新建 — Icons.add */
+export function IconPlus() {
+  return (
+    <NavSvg>
+      <path
+        fill="currentColor"
+        d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
+      />
+    </NavSvg>
+  );
+}
+
 export function IconMenu() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>

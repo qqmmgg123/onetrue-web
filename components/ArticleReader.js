@@ -29,6 +29,7 @@ export default function ArticleReader({
   highlightCommentId = "",
   onNeedLogin,
   onOpenAuthor,
+  onOpenArticle,
   onEdit,
   onDeleted,
   onReadRecorded,
@@ -45,8 +46,15 @@ export default function ArticleReader({
   const [commentText, setCommentText] = useState("");
   const [replyTo, setReplyTo] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [tocOpen, setTocOpen] = useState(false);
   const inputRef = useRef(null);
   const commentRefs = useRef({});
+
+  const chapters = Array.isArray(article?.chapters) ? article.chapters : [];
+  const hasChapters = chapters.length > 0;
+  const isChapter = Boolean(article?.parentUuid);
+  const chapterIndex = article?.chapterIndex || null;
+  const chapterTotal = article?.chapterTotal || chapters.length || 0;
 
   useEffect(() => {
     if (!article?.id) return;
@@ -125,6 +133,11 @@ export default function ArticleReader({
   const title = displayTitle(article.title, article.body);
   const isMine = user?.id && user.id === article.ownerId;
 
+  function goChapter(id) {
+    if (!id || !onOpenArticle) return;
+    onOpenArticle({ id });
+  }
+
   async function guard(fn) {
     if (!isLoggedIn) {
       onNeedLogin?.();
@@ -153,7 +166,7 @@ export default function ArticleReader({
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
-  const cover = String(article.coverUrl || "").trim();
+  const cover = isChapter ? "" : String(article.coverUrl || "").trim();
 
   return (
     <article className="reader">
@@ -164,12 +177,38 @@ export default function ArticleReader({
         </div>
       ) : null}
       <h1 className="reader-title">{title}</h1>
+      {isChapter && chapterTotal > 0 ? (
+        <div
+          className="reader-chapter-nav"
+          style={{ borderTop: 0, marginTop: 0 }}
+        >
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={!article.prevChapterId}
+            onClick={() => goChapter(article.prevChapterId)}
+          >
+            上一章
+          </button>
+          <span className="progress">
+            第 {chapterIndex || "?"} / {chapterTotal} 章
+          </span>
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={!article.nextChapterId}
+            onClick={() => goChapter(article.nextChapterId)}
+          >
+            下一章
+          </button>
+        </div>
+      ) : null}
       <div className="reader-meta">
         <button
           type="button"
           className="reader-author-hit"
-          onClick={() => onOpenAuthor?.()}
-          disabled={!onOpenAuthor}
+          onClick={() => onOpenAuthor?.(article.ownerId)}
+          disabled={!onOpenAuthor || !article.ownerId}
           style={{
             display: "flex",
             alignItems: "center",
@@ -177,7 +216,7 @@ export default function ArticleReader({
             border: 0,
             background: "transparent",
             padding: 0,
-            cursor: onOpenAuthor ? "pointer" : "default",
+            cursor: onOpenAuthor && article.ownerId ? "pointer" : "default",
             textAlign: "left",
           }}
         >
@@ -241,6 +280,99 @@ export default function ArticleReader({
       <div className="reader-body">
         <QuillBodyView body={article.body} format={article.format} />
       </div>
+
+      {hasChapters ? (
+        <div className="reader-chapter-block">
+          <div className="reader-chapter-nav">
+            {isChapter ? (
+              <>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={!article.prevChapterId}
+                  onClick={() => goChapter(article.prevChapterId)}
+                >
+                  上一章
+                </button>
+                <span className="progress">
+                  第 {chapterIndex || "?"} / {chapterTotal} 章
+                </span>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={!article.nextChapterId}
+                  onClick={() => goChapter(article.nextChapterId)}
+                >
+                  下一章
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="progress" style={{ textAlign: "left" }}>
+                  共 {chapterTotal} 章
+                </span>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => goChapter(article.nextChapterId || chapters[0]?.id)}
+                >
+                  阅读第 1 章
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setTocOpen((v) => !v)}
+            >
+              {tocOpen ? "收起目录" : "目录"}
+            </button>
+          </div>
+          {tocOpen ? (
+            <ol className="insight-chapter-toc reader-toc-panel">
+              {!isChapter ? (
+                <li>
+                  <button
+                    type="button"
+                    className="insight-chapter-toc-item"
+                    onClick={() => setTocOpen(false)}
+                  >
+                    <span className="idx">序</span>
+                    <span className="ttl">简介 / 序言（当前）</span>
+                  </button>
+                </li>
+              ) : (
+                <li>
+                  <button
+                    type="button"
+                    className="insight-chapter-toc-item"
+                    onClick={() => goChapter(article.rootId || article.parentUuid)}
+                  >
+                    <span className="idx">序</span>
+                    <span className="ttl">返回简介 / 序言</span>
+                  </button>
+                </li>
+              )}
+              {chapters.map((c, i) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    className="insight-chapter-toc-item"
+                    disabled={c.id === article.id}
+                    onClick={() => goChapter(c.id)}
+                  >
+                    <span className="idx">{i + 1}</span>
+                    <span className="ttl">
+                      {c.title}
+                      {c.id === article.id ? "（当前）" : ""}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="reader-actions">
         <button
@@ -307,17 +439,37 @@ export default function ArticleReader({
                 else delete commentRefs.current[c.id];
               }}
             >
-              <UserAvatar
-                size="sm"
-                name={c.authorNickname}
-                profile={{
-                  displayName: c.authorNickname,
-                  avatarUrl: c.authorAvatarUrl,
+              <button
+                type="button"
+                className="comment-avatar-hit"
+                title="查看作者"
+                aria-label="查看作者"
+                disabled={!onOpenAuthor || !c.authorId}
+                onClick={() => {
+                  if (c.authorId) onOpenAuthor?.(c.authorId);
                 }}
-              />
+              >
+                <UserAvatar
+                  size="sm"
+                  name={c.authorNickname}
+                  profile={{
+                    displayName: c.authorNickname,
+                    avatarUrl: c.authorAvatarUrl,
+                  }}
+                />
+              </button>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="who">
-                  {c.authorNickname || "用户"}
+                  <button
+                    type="button"
+                    className="comment-author-hit"
+                    disabled={!onOpenAuthor || !c.authorId}
+                    onClick={() => {
+                      if (c.authorId) onOpenAuthor?.(c.authorId);
+                    }}
+                  >
+                    {c.authorNickname || "用户"}
+                  </button>
                   <span className="when">{formatWhen(c.createdAt)}</span>
                 </div>
                 <div className="text">
@@ -326,13 +478,7 @@ export default function ArticleReader({
                 </div>
                 <button
                   type="button"
-                  className="btn ghost"
-                  style={{
-                    fontSize: 12,
-                    padding: "2px 0",
-                    marginTop: 4,
-                    color: "#666",
-                  }}
+                  className="comment-reply-btn"
                   disabled={busy}
                   onClick={() => startReply(c)}
                 >

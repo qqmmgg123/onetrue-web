@@ -13,7 +13,7 @@ export default function AboutPanel() {
         <h2>醍醐</h2>
       </div>
       <p className="hint">
-        记录念头、备忘与日常，阅读他人分享的文章。Web 与 App 数据互通。
+        记录念头与践行，觉照他人分享的感悟。Web 与 App 数据互通。
       </p>
       <p style={{ marginTop: 16 }}>
         <a className="btn" href="/download">

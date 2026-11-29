@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  deleteNote,
   fetchArticleById,
   fetchListedArticles,
   fetchFollowingArticles,
   fetchMyFavorites,
   fetchMyNotes,
   fetchMyReads,
+  fetchMyNote,
   fetchNotifications,
   fetchProfiles,
   removeMyRead,
@@ -29,45 +29,54 @@ import AppHeader from "./AppHeader";
 import ArticleFeed from "./ArticleFeed";
 import ArticleReader from "./ArticleReader";
 import AuthPanel from "./AuthPanel";
+import AuthorProfileHead from "./AuthorProfileHead";
 import { useAuth } from "./AuthProvider";
 import CalendarPanel, {
-  CalendarSidebar,
   dateOnly as calDateOnly,
 } from "./CalendarPanel";
-import MemoAdmonitionSide from "./MemoAdmonitionSide";
 import {
   IconBook,
   IconCalendar,
-  IconMemo,
   IconMore,
   IconNotes,
+  IconPlus,
 } from "./icons";
 import MemoPanel from "./MemoPanel";
 import NoteEditor, { kindActionLabel, kindNoun } from "./NoteEditor";
+import PracticeDetailModal from "./PracticeDetailModal";
 import SettingsPanel from "./SettingsPanel";
 import SupportPanel from "./SupportPanel";
+import ThoughtPanel from "./ThoughtPanel";
 import UserAvatar from "./UserAvatar";
 
 const NAV = [
-  { id: "notes", label: "笔记", Icon: IconNotes },
-  { id: "memo", label: "备忘", Icon: IconMemo },
-  { id: "calendar", label: "日常", Icon: IconCalendar },
-  { id: "explore", label: "阅读", Icon: IconBook },
+  { id: "now", label: "当下", Icon: IconCalendar },
+  { id: "explore", label: "觉照", Icon: IconBook },
+  { id: "create", label: "记持", Icon: IconPlus, create: true },
+  { id: "notes", label: "念池", Icon: IconNotes },
   { id: "other", label: "其他", Icon: IconMore },
 ];
 
-const EXPLORE_TABS = [
-  { id: "market", label: "推荐的文章" },
-  { id: "follow", label: "留意的文章" },
-  { id: "reads", label: "近期阅读" },
-  { id: "fav", label: "收藏的文章" },
-  { id: "mine", label: "我的文章" },
-  { id: "inbox", label: "留言与回复" },
-  { id: "publish", label: "发布文章" },
+const NOW_TABS = [
+  { id: "today", label: "今日" },
+  { id: "expired", label: "已过期" },
+  { id: "unscheduled", label: "未排期" },
+  { id: "completed", label: "已办结" },
+  { id: "calendar", label: "日历" },
 ];
 
-function isPlainNote(n) {
-  return !n?.kind || n.kind === "note";
+const EXPLORE_TABS = [
+  { id: "market", label: "推荐的感悟" },
+  { id: "follow", label: "留意的感悟" },
+  { id: "reads", label: "近期阅读" },
+  { id: "fav", label: "收藏的感悟" },
+  { id: "mine", label: "我的感悟" },
+  { id: "inbox", label: "留言与回复" },
+  { id: "publish", label: "分享感悟" },
+];
+
+function isScheduledPractice(n) {
+  return n?.kind === "practice" && Boolean(n.scheduleAt);
 }
 
 export default function AppShell({
@@ -78,9 +87,11 @@ export default function AppShell({
     isLoggedIn,
     loading: authLoading,
     user,
+    profile,
     authExpiredTick,
   } = useAuth();
   const [nav, setNav] = useState("explore");
+  const [nowTab, setNowTab] = useState("today");
   const [exploreTab, setExploreTab] = useState("market");
   const [otherTab, setOtherTab] = useState("settings");
   const [query] = useState("");
@@ -92,7 +103,6 @@ export default function AppShell({
   const [notesHasMore, setNotesHasMore] = useState(false);
   const [notesLoading, setNotesLoading] = useState(false);
   const [notesLoadingMore, setNotesLoadingMore] = useState(false);
-  const [deletingNoteId, setDeletingNoteId] = useState("");
   const notesOffsetRef = useRef(0);
   const notesBusyRef = useRef(false);
   const notesHasMoreRef = useRef(false);
@@ -114,14 +124,17 @@ export default function AppShell({
   const [composeScheduleAt, setComposeScheduleAt] = useState(null);
   const [composeRemindAt, setComposeRemindAt] = useState(null);
   const [composeKind, setComposeKind] = useState(null);
+  const [composeParentUuid, setComposeParentUuid] = useState(null);
   const [composeNote, setComposeNote] = useState(null);
   const [recentReads, setRecentReads] = useState([]);
   const [highlightCommentId, setHighlightCommentId] = useState("");
   const [narrow, setNarrow] = useState(false);
   const [sideOpen, setSideOpen] = useState(false);
   const [calSelected, setCalSelected] = useState(() => calDateOnly(new Date()));
+  const [practiceDetail, setPracticeDetail] = useState(null); // { note, occurrenceAt? }
   const [leaveDlg, setLeaveDlg] = useState(null);
   const [leaveBusy, setLeaveBusy] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const composeGuardRef = useRef(null);
   const wasGuestRef = useRef(null);
   const skipDefaultNavRef = useRef(Boolean(initialArticleId));
@@ -385,38 +398,16 @@ export default function AppShell({
     if (wasGuestRef.current == null) {
       wasGuestRef.current = guest;
       if (!skipDefaultNavRef.current) {
-        setNav(guest ? "explore" : "notes");
-        if (!guest) {
-          // 宽屏默认打开新笔记；窄屏只显示列表
-          if (typeof window !== "undefined" &&
-              window.matchMedia("(max-width: 860px)").matches) {
-            setMode("feed");
-            clearCompose();
-          } else {
-            setMode("compose");
-            setComposeKind("note");
-            setComposeNote(null);
-          }
-        }
-      }
-    } else if (wasGuestRef.current !== guest) {
-      wasGuestRef.current = guest;
-      setNav(guest ? "explore" : "notes");
-      setExploreTab("market");
-      if (!guest) {
-        if (typeof window !== "undefined" &&
-            window.matchMedia("(max-width: 860px)").matches) {
-          setMode("feed");
-          clearCompose();
-        } else {
-          setMode("compose");
-          setComposeKind("note");
-          setComposeNote(null);
-        }
-      } else {
+        setNav(guest ? "explore" : "now");
         setMode("feed");
         clearCompose();
       }
+    } else if (wasGuestRef.current !== guest) {
+      wasGuestRef.current = guest;
+      setNav(guest ? "explore" : "now");
+      setExploreTab("market");
+      setMode("feed");
+      clearCompose();
     }
     refreshHub().catch(() => {});
     refreshFollow().catch(() => {});
@@ -444,19 +435,8 @@ export default function AppShell({
     [query],
   );
 
-  const noteList = useMemo(
-    () =>
-      notes
-        .filter(isPlainNote)
-        .slice()
-        .sort((a, b) =>
-          String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")),
-        ),
-    [notes],
-  );
-
-  const scheduleNotes = useMemo(
-    () => notes.filter((n) => n.kind === "schedule"),
+  const scheduledPracticeNotes = useMemo(
+    () => notes.filter(isScheduledPractice),
     [notes],
   );
 
@@ -464,27 +444,8 @@ export default function AppShell({
     setComposeScheduleAt(null);
     setComposeRemindAt(null);
     setComposeKind(null);
+    setComposeParentUuid(null);
     setComposeNote(null);
-  }
-
-  async function confirmDeleteNote(n) {
-    if (!n?.id || deletingNoteId) return;
-    const title = displayTitle(n.title, n.body, "笔记", n.format);
-    if (!window.confirm(`确认删除「${title}」？`)) return;
-    setDeletingNoteId(n.id);
-    try {
-      await deleteNote(n.id);
-      showToast("已删除");
-      if (composeNote?.id === n.id) {
-        clearCompose();
-        setMode("feed");
-      }
-      await refreshHub().catch(() => {});
-    } catch (e) {
-      showToast(e.message || "删除失败");
-    } finally {
-      setDeletingNoteId("");
-    }
   }
 
   function leaveComposeThen(run) {
@@ -501,7 +462,7 @@ export default function AppShell({
       composeGuardRef.current?.getKind?.() ||
       composeKind ||
       composeNote?.kind ||
-      "note";
+      "thought";
     setLeaveDlg({ run, kind: k });
   }
 
@@ -515,26 +476,45 @@ export default function AppShell({
       setComposeScheduleAt(extras.scheduleAt ?? null);
       setComposeRemindAt(extras.remindAt ?? null);
       setComposeKind(extras.kind ?? note?.kind ?? null);
+      setComposeParentUuid(
+        extras.parentUuid ?? note?.parentUuid ?? null,
+      );
       setMode("compose");
     };
     if (mode === "compose") leaveComposeThen(enter);
     else enter();
   }
 
+  async function reopenParentInsight(parentId) {
+    if (!parentId) return;
+    try {
+      const parent = await fetchMyNote(parentId);
+      if (parent) {
+        openCompose(parent, { kind: "insight" });
+        return;
+      }
+    } catch (_) {}
+    clearCompose();
+    setNav("explore");
+    setExploreTab("mine");
+    setMode("feed");
+    refreshMine().catch(() => {});
+  }
+
   function afterNoteSaved(note) {
-    if (note?.kind === "memo") {
+    if (note?.kind === "practice") {
       clearCompose();
       setMode("feed");
-      setNav("memo");
+      setNav("now");
+      setNowTab(note?.scheduleAt ? "calendar" : "unscheduled");
       return;
     }
-    if (note?.kind === "schedule") {
-      clearCompose();
-      setMode("feed");
-      setNav("calendar");
-      return;
-    }
-    if (note?.kind === "article") {
+    if (note?.kind === "insight") {
+      if (note.parentUuid) {
+        // 章节保存后回到父篇编辑
+        reopenParentInsight(note.parentUuid);
+        return;
+      }
       clearCompose();
       setNav("explore");
       setExploreTab("mine");
@@ -542,19 +522,9 @@ export default function AppShell({
       refreshMine().catch(() => {});
       return;
     }
-    if (note?.kind === "admonition") {
-      clearCompose();
-      setNav("memo");
-      setMode("feed");
-      return;
-    }
-    // 笔记：留在编辑页
-    setComposeNote(note || null);
-    setComposeKind("note");
-    setComposeScheduleAt(null);
-    setComposeRemindAt(null);
+    clearCompose();
     setNav("notes");
-    setMode("compose");
+    setMode("feed");
   }
 
   function syncArticleUrl(articleId) {
@@ -609,12 +579,19 @@ export default function AppShell({
   }
 
   function openAuthor(ownerId) {
+    const oid = String(ownerId || "").trim();
+    if (!oid) return;
     leaveComposeThen(async () => {
-      setAuthorId(ownerId);
+      setAuthorId(oid);
+      setNav("explore");
       setMode("author");
       try {
-        const list = await fetchListedArticles({ ownerId });
+        const [list, map] = await Promise.all([
+          fetchListedArticles({ ownerId: oid }),
+          fetchProfiles([oid]).catch(() => ({})),
+        ]);
         setAuthorArticles(list);
+        setProfiles((prev) => ({ ...prev, ...map }));
         await loadProfilesFor(list);
       } catch (e) {
         showToast(e.message || "加载失败");
@@ -651,10 +628,28 @@ export default function AppShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authExpiredTick]);
 
-  function goNav(id) {
+  function openCreateMenu() {
+    if (!isLoggedIn) return needLogin();
+    setCreateMenuOpen(true);
+  }
+
+  function pickCreateKind(kind) {
+    setCreateMenuOpen(false);
     const go = () => {
-      // 备忘 / 日常无二级列表：选中后收起小屏侧栏
-      if (id === "memo" || id === "calendar") setSideOpen(false);
+      openCompose(null, { kind });
+      if (narrow) setSideOpen(false);
+    };
+    if (mode === "compose") leaveComposeThen(go);
+    else go();
+  }
+
+  function goNav(id) {
+    if (id === "create") {
+      openCreateMenu();
+      return;
+    }
+    const go = () => {
+      if (id === "now") setSideOpen(false);
       if (id === "other") {
         setNav("other");
         setOtherTab("support");
@@ -665,28 +660,12 @@ export default function AppShell({
       if (id === "notes") {
         setNav("notes");
         clearCompose();
-        // 小屏只看列表；宽屏登录后默认新笔记编辑
-        if (!narrow && isLoggedIn) {
-          setComposeNote(null);
-          setComposeKind("note");
-          setComposeScheduleAt(null);
-          setComposeRemindAt(null);
-          setMode("compose");
-        } else {
-          setMode("feed");
-        }
-        refreshHub().catch(() => {});
-        return;
-      }
-      if (id === "memo") {
-        setNav("memo");
-        clearCompose();
         setMode("feed");
         refreshHub().catch(() => {});
         return;
       }
-      if (id === "calendar") {
-        setNav("calendar");
+      if (id === "now") {
+        setNav("now");
         clearCompose();
         setMode("feed");
         if (isLoggedIn) refreshHub().catch(() => {});
@@ -712,7 +691,7 @@ export default function AppShell({
         if (!isLoggedIn) return needLogin();
         setNav("explore");
         setExploreTab("mine");
-        openCompose(null, { kind: "article" });
+        openCompose(null, { kind: "insight" });
         return;
       }
       const needsAuth = tabId !== "market";
@@ -738,13 +717,19 @@ export default function AppShell({
     .filter(Boolean)
     .join(" ");
 
-  const composeIsNote =
-    (composeKind || composeNote?.kind || (nav === "notes" ? "note" : "")) ===
-    "note";
+  const composeIsThought =
+    (composeKind ||
+      composeNote?.kind ||
+      (nav === "notes" ? "thought" : "")) === "thought";
 
   const mainTitle = (() => {
     if (mode === "compose") {
-      const k = composeKind || composeNote?.kind || "note";
+      const k = composeKind || composeNote?.kind || "thought";
+      const isCh =
+        Boolean(composeParentUuid) || Boolean(composeNote?.parentUuid);
+      if (isCh && k === "insight") {
+        return composeNote?.id ? "编辑章节" : "新章节";
+      }
       return composeNote?.id ? `编辑${kindNoun(k)}` : `新${kindNoun(k)}`;
     }
     if (mode === "auth") return "登录";
@@ -759,13 +744,16 @@ export default function AppShell({
         EXPLORE_TABS.find((t) => t.id === exploreTab)?.label || "阅读"
       );
     }
-    if (nav === "calendar") return "日常";
-    if (nav === "notes") return "笔记";
-    if (nav === "memo") return "备忘";
+    if (nav === "now") {
+      return (
+        NOW_TABS.find((t) => t.id === nowTab)?.label || "当下"
+      );
+    }
+    if (nav === "notes") return "念池";
     return NAV.find((n) => n.id === nav)?.label || "醍醐";
   })();
 
-  const leaveKind = leaveDlg?.kind || "note";
+  const leaveKind = leaveDlg?.kind || "thought";
 
   function renderExploreMain() {
     if (!isLoggedIn && exploreTab !== "market") {
@@ -865,89 +853,124 @@ export default function AppShell({
     }
     if (exploreTab === "inbox") {
       return (
-        <div className="hub-main-list">
+        <div className="explore-column hub-main-list">
           {notices.length === 0 ? (
             <div className="empty">暂无留言或回复</div>
           ) : (
-            notices.map((n) => (
-              <div key={n.id} className="hub-row">
-                <button
-                  type="button"
-                  className="hub-row-main"
-                  onClick={async () => {
-                    if (!n.noteId) return;
-                    try {
-                      const list = await fetchListedArticles();
-                      const a = list.find((x) => x.id === n.noteId);
-                      if (a) {
-                        openArticle(a, {
-                          highlightCommentId: n.commentId || "",
-                        });
-                      } else showToast("文章可能已删除");
-                    } catch (e) {
-                      showToast(e.message || "打开失败");
-                    }
-                  }}
-                >
-                  <div className="row-top">
-                    <span className="label">
-                      {n.actor?.displayName || "有人"}
-                    </span>
-                    <span className="action">{formatWhen(n.createdAt)}</span>
-                  </div>
-                  <div className="summary">
-                    {n.kind === "follow"
-                      ? "留意了你"
-                      : n.kind === "recommend"
-                        ? "推荐了你的文章"
-                        : n.kind === "reply"
-                          ? "回书了你"
-                          : n.kind === "comment"
-                            ? "给你的文章留了言"
-                            : n.body || n.kind}
-                    {n.noteTitle ? ` · ${n.noteTitle}` : ""}
-                    {n.body &&
-                    (n.kind === "comment" || n.kind === "reply")
-                      ? `：${n.body}`
-                      : ""}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  className="hub-row-delete"
-                  title="移除"
-                  aria-label="移除"
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    if (!window.confirm("将这条提醒从留言与回复中移除？")) {
-                      return;
-                    }
-                    try {
-                      await removeNotification(n.id);
-                      setNotices((prev) => prev.filter((x) => x.id !== n.id));
-                      showToast("已移除");
-                    } catch (err) {
-                      showToast(err.message || "移除失败");
-                    }
-                  }}
-                >
-                  移除
-                </button>
-              </div>
-            ))
+            notices.map((n) => {
+              const actorId = n.actor?.id || "";
+              return (
+                <div key={n.id} className="hub-row">
+                  <button
+                    type="button"
+                    className="hub-row-avatar"
+                    title="查看作者"
+                    aria-label="查看作者"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (actorId) openAuthor(actorId);
+                    }}
+                  >
+                    <UserAvatar size="sm" profile={n.actor} />
+                  </button>
+                  <button
+                    type="button"
+                    className="hub-row-main"
+                    onClick={async () => {
+                      if (!n.noteId) return;
+                      try {
+                        const list = await fetchListedArticles();
+                        const a = list.find((x) => x.id === n.noteId);
+                        if (a) {
+                          openArticle(a, {
+                            highlightCommentId: n.commentId || "",
+                          });
+                        } else showToast("文章可能已删除");
+                      } catch (e) {
+                        showToast(e.message || "打开失败");
+                      }
+                    }}
+                  >
+                    <div className="row-top">
+                      <span className="label">
+                        {n.actor?.displayName || "有人"}
+                      </span>
+                      <span className="action">{formatWhen(n.createdAt)}</span>
+                    </div>
+                    <div className="summary">
+                      {n.kind === "follow"
+                        ? "留意了你"
+                        : n.kind === "recommend"
+                          ? "推荐了你的文章"
+                          : n.kind === "reply"
+                            ? "回书了你"
+                            : n.kind === "comment"
+                              ? "给你的文章留了言"
+                              : n.body || n.kind}
+                      {n.noteTitle ? ` · ${n.noteTitle}` : ""}
+                      {n.body &&
+                      (n.kind === "comment" || n.kind === "reply")
+                        ? `：${n.body}`
+                        : ""}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className="hub-row-delete"
+                    title="移除"
+                    aria-label="移除"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      if (!window.confirm("将这条提醒从留言与回复中移除？")) {
+                        return;
+                      }
+                      try {
+                        await removeNotification(n.id);
+                        setNotices((prev) =>
+                          prev.filter((x) => x.id !== n.id),
+                        );
+                        showToast("已移除");
+                      } catch (err) {
+                        showToast(err.message || "移除失败");
+                      }
+                    }}
+                  >
+                    移除
+                  </button>
+                </div>
+              );
+            })
           )}
         </div>
       );
     }
     if (exploreTab === "mine") {
+      const mineProfile =
+        profile ||
+        (user?.id
+          ? {
+              id: user.id,
+              displayName: "我",
+              avatarUrl: "",
+            }
+          : null);
       return (
-        <ArticleFeed
-          articles={filterList(mineArticles)}
-          profiles={profiles}
-          selectedId={selected?.id}
-          onSelect={openArticle}
-          emptyText="还没有文章，点左侧「发布文章」写一篇"
-        />
+        <div className="explore-column">
+          <AuthorProfileHead
+            profile={mineProfile}
+            articleCount={mineArticles.length}
+            canChangeAvatar
+            toast={showToast}
+          />
+          <ArticleFeed
+            articles={filterList(mineArticles)}
+            profiles={profiles}
+            selectedId={selected?.id}
+            onSelect={openArticle}
+            emptyText="还没有感悟，点左侧「分享感悟」写一篇"
+            wrapColumn={false}
+          />
+        </div>
       );
     }
     return (
@@ -980,14 +1003,22 @@ export default function AppShell({
       <div className="shell-body">
       <aside className="side">
         <nav className="side-nav" aria-label="主导航">
-          {NAV.map(({ id, label, Icon }) => (
+          {NAV.map(({ id, label, Icon, create }) => (
             <button
               key={id}
               type="button"
-              className={`side-nav-btn${nav === id ? " active" : ""}`}
+              className={`side-nav-btn${create ? " side-nav-create" : ""}${
+                !create && nav === id ? " active" : ""
+              }`}
               onClick={() => goNav(id)}
             >
-              <Icon filled={nav === id} />
+              {create ? (
+                <span className="side-nav-create-icon" aria-hidden>
+                  <Icon />
+                </span>
+              ) : (
+                <Icon filled={nav === id} />
+              )}
               <span className="side-nav-label">{label}</span>
             </button>
           ))}
@@ -995,114 +1026,67 @@ export default function AppShell({
 
         <div className="side-section">
           {nav === "notes" ? (
-            <div className="side-section-label">笔记</div>
+            <div className="side-section-label">念池</div>
+          ) : null}
+          {nav === "now" ? (
+            <div className="side-section-label">当下</div>
           ) : null}
           {nav === "explore" ? (
-            <div className="side-section-label">阅读</div>
+            <div className="side-section-label">觉照</div>
           ) : null}
           {nav === "other" ? (
             <div className="side-section-label">其他</div>
           ) : null}
-          <div
-            className={`side-section-body${
-              nav === "calendar" || nav === "memo"
-                ? " side-section-body-cal"
-                : ""
-            }`}
-            onScroll={(e) => {
-              if (nav !== "notes" || !isLoggedIn) return;
-              if (!notesHasMore || notesLoadingMore || notesLoading) return;
-              const el = e.currentTarget;
-              if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) {
-                loadNotesPage({ reset: false });
-              }
-            }}
-          >
-            {nav === "calendar" ? (
-              <CalendarSidebar
-                notes={scheduleNotes}
-                selected={calSelected}
-                onSelect={(d) => {
-                  setCalSelected(d);
-                  if (narrow) setSideOpen(false);
-                }}
-                onOpenNote={(n) => {
-                  setSideOpen(false);
-                  openCompose(n);
-                }}
-                onCreateSchedule={(at) => {
-                  if (!isLoggedIn) return needLogin();
-                  setSideOpen(false);
-                  const iso = at instanceof Date ? at.toISOString() : at;
-                  openCompose(null, {
-                    scheduleAt: iso,
-                    kind: "schedule",
-                  });
-                }}
-              />
-            ) : null}
-            {nav === "memo" ? <MemoAdmonitionSide /> : null}
-            {nav === "notes" ? (
+          <div className="side-section-body">
+            {nav === "now" ? (
               <>
+                {NOW_TABS.map((t) => (
+                  <HubRow
+                    key={t.id}
+                    title={t.label}
+                    summary=""
+                    action=""
+                    active={nowTab === t.id && mode === "feed"}
+                    onClick={() => {
+                      setNowTab(t.id);
+                      setMode("feed");
+                      setSideOpen(false);
+                    }}
+                  />
+                ))}
                 <HubRow
-                  title="＋ 新笔记"
+                  title="＋ 添加践行"
                   summary=""
                   action=""
                   active={
                     mode === "compose" &&
                     !composeNote?.id &&
-                    (composeKind === "note" || !composeKind)
+                    composeKind === "practice"
                   }
                   onClick={() => {
                     if (!isLoggedIn) return needLogin();
                     setSideOpen(false);
-                    openCompose(null, { kind: "note" });
+                    openCompose(null, { kind: "practice" });
                   }}
                 />
-                {authLoading || (isLoggedIn && (hubLoading || notesLoading)) ? (
-                  <div className="middle-loading">加载笔记中…</div>
-                ) : !isLoggedIn ? (
-                  <div className="side-hint">登录后查看笔记列表</div>
-                ) : (
-                  <>
-                    {noteList.map((n) => (
-                      <HubRow
-                        key={n.id}
-                        title={displayTitle(n.title, n.body, "无标题", n.format)}
-                        summary={formatWhen(n.updatedAt)}
-                        action=""
-                        active={mode === "compose" && composeNote?.id === n.id}
-                        onClick={() => {
-                          setSideOpen(false);
-                          openCompose(n);
-                        }}
-                        deleting={deletingNoteId === n.id}
-                        onDelete={() => confirmDeleteNote(n)}
-                      />
-                    ))}
-                    {noteList.length === 0 ? (
-                      <div className="side-hint">还没有笔记</div>
-                    ) : null}
-                    {notesLoadingMore ? (
-                      <div className="middle-load-more">加载更多…</div>
-                    ) : null}
-                    {!notesLoadingMore && notesHasMore && noteList.length > 0 ? (
-                      <button
-                        type="button"
-                        className="middle-load-more"
-                        style={{
-                          width: "100%",
-                          border: 0,
-                          background: "transparent",
-                        }}
-                        onClick={() => loadNotesPage({ reset: false })}
-                      >
-                        点击加载更多
-                      </button>
-                    ) : null}
-                  </>
-                )}
               </>
+            ) : null}
+            {nav === "notes" ? (
+              <HubRow
+                title="＋ 新念头"
+                summary=""
+                action=""
+                active={
+                  mode === "compose" &&
+                  !composeNote?.id &&
+                  (composeKind === "thought" || !composeKind)
+                }
+                onClick={() => {
+                  if (!isLoggedIn) return needLogin();
+                  setSideOpen(false);
+                  openCompose(null, { kind: "thought" });
+                }}
+              />
             ) : null}
 
             {nav === "explore" ? (
@@ -1110,12 +1094,12 @@ export default function AppShell({
                 {EXPLORE_TABS.map((t) => (
                   <HubRow
                     key={t.id}
-                    title={t.id === "publish" ? "＋ 发布文章" : t.label}
+                    title={t.id === "publish" ? "＋ 分享感悟" : t.label}
                     summary=""
                     action=""
                     active={
                       t.id === "publish"
-                        ? mode === "compose" && composeKind === "article"
+                        ? mode === "compose" && composeKind === "insight"
                         : exploreTab === t.id &&
                           (mode === "feed" ||
                             mode === "reader" ||
@@ -1180,13 +1164,18 @@ export default function AppShell({
             <h2>{mainTitle}</h2>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {mode === "compose" && (!composeIsNote || narrow) ? (
+            {mode === "compose" ? (
               <button
                 type="button"
                 className="btn ghost"
                 onClick={() => {
                   leaveComposeThen(() => {
+                    const k =
+                      composeKind || composeNote?.kind || (composeIsThought ? "thought" : "");
                     clearCompose();
+                    if (k === "thought") setNav("notes");
+                    else if (k === "practice") setNav("now");
+                    else if (k === "insight") setNav("explore");
                     setMode("feed");
                   });
                 }}
@@ -1214,7 +1203,7 @@ export default function AppShell({
         </div>
         <div
           className={`main-body${
-            mode === "compose" || (nav === "calendar" && mode === "feed")
+            mode === "compose" || (nav === "now" && mode === "feed")
               ? " main-body-flush"
               : ""
           }`}
@@ -1226,13 +1215,36 @@ export default function AppShell({
               ref={composeGuardRef}
               key={
                 composeNote?.id ||
-                `new:${composeKind || "note"}:${composeScheduleAt || ""}`
+                `new:${composeKind || "thought"}:${composeScheduleAt || ""}:${composeParentUuid || ""}`
               }
               note={composeNote}
               toast={showToast}
               initialScheduleAt={composeScheduleAt}
               initialRemindAt={composeRemindAt}
               initialKind={composeKind}
+              initialParentUuid={composeParentUuid}
+              onAddChapter={(parent) => {
+                if (!parent?.id) {
+                  showToast("请先保存感悟，再添加章节");
+                  return;
+                }
+                openCompose(null, {
+                  kind: "insight",
+                  parentUuid: parent.id,
+                });
+              }}
+              onOpenChapter={async (ch) => {
+                if (!ch?.id) return;
+                try {
+                  const full = await fetchMyNote(ch.id);
+                  openCompose(full || ch, {
+                    kind: "insight",
+                    parentUuid: full?.parentUuid || composeNote?.id,
+                  });
+                } catch (e) {
+                  showToast(e.message || "打开章节失败");
+                }
+              }}
               onCreated={async (note) => {
                 await refreshHub().catch(() => {});
                 await refreshExplore().catch(() => {});
@@ -1246,10 +1258,16 @@ export default function AppShell({
                 afterNoteSaved(note);
               }}
               onDeleted={async (note) => {
+                if (note?.parentUuid) {
+                  await reopenParentInsight(note.parentUuid);
+                  await refreshMine().catch(() => {});
+                  return;
+                }
                 clearCompose();
-                if (note?.kind === "memo") setNav("memo");
-                else if (note?.kind === "schedule") setNav("calendar");
-                else if (note?.kind === "article") {
+                if (note?.kind === "practice") {
+                  setNav("now");
+                  setNowTab(note?.scheduleAt ? "calendar" : "unscheduled");
+                } else if (note?.kind === "insight") {
                   setNav("explore");
                   setExploreTab("mine");
                 } else setNav("notes");
@@ -1277,30 +1295,39 @@ export default function AppShell({
               article={selected}
               highlightCommentId={highlightCommentId}
               onNeedLogin={needLogin}
-              onOpenAuthor={() => openAuthor(selected.ownerId)}
+              onOpenAuthor={(id) => openAuthor(id || selected.ownerId)}
+              onOpenArticle={(a) => openArticle(a)}
               onReadRecorded={refreshReads}
               onEdit={() => {
                 if (!selected) return;
-                openCompose({
-                  id: selected.id,
-                  title: selected.title,
-                  body: selected.body,
-                  format: selected.format || "quill",
-                  kind: selected.kind || "article",
-                  listingStatus: selected.listingStatus || "listed",
-                  city: selected.city || "",
-                  coverUrl: selected.coverUrl || "",
-                  listedAt: selected.listedAt,
-                  updatedAt: selected.updatedAt,
-                  scheduleAt: selected.scheduleAt || null,
-                  remindAt: selected.remindAt || null,
-                  ownerId: selected.ownerId,
-                  recurFreq: selected.recurFreq,
-                  recurByday: selected.recurByday,
-                  recurUntil: selected.recurUntil,
-                  recurCount: selected.recurCount,
-                  remindOffsetMin: selected.remindOffsetMin,
-                });
+                openCompose(
+                  {
+                    id: selected.id,
+                    title: selected.title,
+                    body: selected.body,
+                    format: selected.format || "quill",
+                    kind: selected.kind || "insight",
+                    listingStatus: selected.listingStatus || "listed",
+                    city: selected.city || "",
+                    coverUrl: selected.coverUrl || "",
+                    listedAt: selected.listedAt,
+                    updatedAt: selected.updatedAt,
+                    scheduleAt: selected.scheduleAt || null,
+                    remindAt: selected.remindAt || null,
+                    ownerId: selected.ownerId,
+                    parentUuid: selected.parentUuid || null,
+                    sortOrder: selected.sortOrder,
+                    recurFreq: selected.recurFreq,
+                    recurByday: selected.recurByday,
+                    recurUntil: selected.recurUntil,
+                    recurCount: selected.recurCount,
+                    remindOffsetMin: selected.remindOffsetMin,
+                  },
+                  {
+                    kind: "insight",
+                    parentUuid: selected.parentUuid || null,
+                  },
+                );
               }}
               onDeleted={async () => {
                 closeReader();
@@ -1312,30 +1339,54 @@ export default function AppShell({
               toast={showToast}
             />
           ) : mode === "author" ? (
-            <div>
-              <div className="panel" style={{ paddingBottom: 8 }}>
-                <div className="reader-meta">
-                  <UserAvatar size="lg" profile={profiles[authorId]} />
-                  <div>
-                    <div className="name">
-                      {profiles[authorId]?.displayName || "作者"}
-                    </div>
-                    <div className="sub">{authorArticles.length} 篇</div>
-                  </div>
-                </div>
-              </div>
+            <div className="explore-column">
+              <AuthorProfileHead
+                profile={
+                  profiles[authorId] || {
+                    id: authorId,
+                    displayName: "作者",
+                    avatarUrl: "",
+                  }
+                }
+                articleCount={authorArticles.length}
+                canChangeAvatar={
+                  Boolean(user?.id) && String(user.id) === String(authorId)
+                }
+                showFollow={
+                  !(user?.id && String(user.id) === String(authorId))
+                }
+                onNeedLogin={needLogin}
+                toast={showToast}
+              />
               <ArticleFeed
                 articles={authorArticles}
                 profiles={profiles}
                 selectedId={selected?.id}
                 onSelect={openArticle}
                 emptyText="此作者暂无文章"
+                wrapColumn={false}
               />
             </div>
           ) : nav === "notes" ? (
+            <ThoughtPanel
+              notes={notes}
+              loading={authLoading || hubLoading || notesLoading}
+              isLoggedIn={isLoggedIn}
+              onNeedLogin={needLogin}
+              onCompose={() => openCompose(null, { kind: "thought" })}
+              onEdit={(n) => openCompose(n)}
+              onChanged={async () => {
+                await refreshHub();
+              }}
+              toast={showToast}
+              hasMore={notesHasMore}
+              loadingMore={notesLoadingMore}
+              onLoadMore={() => loadNotesPage({ reset: false })}
+            />
+          ) : nav === "now" ? (
             !isLoggedIn ? (
               <div className="empty login-cta">
-                <p>登录后开始写笔记</p>
+                <p>登录后使用当下</p>
                 <button
                   type="button"
                   className="btn"
@@ -1344,63 +1395,69 @@ export default function AppShell({
                   去登录
                 </button>
               </div>
-            ) : (
-              <div className="empty">
-                {narrow
-                  ? "打开菜单，点「＋ 新笔记」或选择一篇笔记"
-                  : "从左侧点「＋ 新笔记」或打开一篇笔记"}
-              </div>
-            )
-          ) : nav === "memo" ? (
-            <MemoPanel
-              notes={notes}
-              loading={authLoading || hubLoading || notesLoading}
-              isLoggedIn={isLoggedIn}
-              onNeedLogin={needLogin}
-              onCompose={(extras) => openCompose(null, extras)}
-              onEdit={(n) => openCompose(n)}
-              onChanged={() => refreshHub().catch(() => {})}
-              toast={showToast}
-            />
-          ) : nav === "calendar" ? (
-            <CalendarPanel
-              notes={scheduleNotes}
-              selected={calSelected}
-              onSelect={setCalSelected}
-              onOpenNote={(n) => openCompose(n)}
-              onCreateSchedule={(at) => {
-                if (!isLoggedIn) return needLogin();
-                const iso = at instanceof Date ? at.toISOString() : at;
-                if (at instanceof Date) setCalSelected(calDateOnly(at));
-                openCompose(null, {
-                  scheduleAt: iso,
-                  kind: "schedule",
-                });
-              }}
-              onMoveNote={async (note, fromAt, toAt) => {
-                if (!isLoggedIn) return needLogin();
-                if (!note?.id || !toAt) return;
-                const base = note.scheduleAt
-                  ? new Date(note.scheduleAt)
-                  : fromAt
-                    ? new Date(fromAt)
-                    : null;
-                if (!base || Number.isNaN(base.getTime())) return;
-                const from = fromAt ? new Date(fromAt) : base;
-                const delta = toAt.getTime() - from.getTime();
-                if (!delta) return;
-                const next = new Date(base.getTime() + delta);
-                try {
-                  await updateNote(note.id, {
-                    scheduleAt: next.toISOString(),
-                  });
-                  await refreshHub().catch(() => {});
-                  showToast?.("已移动日常");
-                } catch (err) {
-                  showToast?.(err?.message || "移动失败");
+            ) : nowTab === "calendar" ? (
+              <CalendarPanel
+                notes={scheduledPracticeNotes}
+                selected={calSelected}
+                onSelect={setCalSelected}
+                onOpenNote={(n, at) =>
+                  setPracticeDetail({
+                    note: n,
+                    occurrenceAt: at || null,
+                  })
                 }
-              }}
-            />
+                onCreateSchedule={(at) => {
+                  if (!isLoggedIn) return needLogin();
+                  const iso = at instanceof Date ? at.toISOString() : at;
+                  if (at instanceof Date) setCalSelected(calDateOnly(at));
+                  openCompose(null, {
+                    scheduleAt: iso,
+                    kind: "practice",
+                  });
+                }}
+                onMoveNote={async (note, fromAt, toAt) => {
+                  if (!isLoggedIn) {
+                    needLogin();
+                    return;
+                  }
+                  if (!note?.id || !toAt) return;
+                  const base = note.scheduleAt
+                    ? new Date(note.scheduleAt)
+                    : fromAt
+                      ? new Date(fromAt)
+                      : null;
+                  if (!base || Number.isNaN(base.getTime())) return;
+                  const from = fromAt ? new Date(fromAt) : base;
+                  const delta = toAt.getTime() - from.getTime();
+                  if (!delta) return;
+                  const next = new Date(base.getTime() + delta);
+                  try {
+                    await updateNote(note.id, {
+                      scheduleAt: next.toISOString(),
+                    });
+                    await refreshHub();
+                    showToast?.("已移动日程");
+                  } catch (err) {
+                    showToast?.(err?.message || "移动失败");
+                    throw err;
+                  }
+                }}
+              />
+            ) : (
+              <MemoPanel
+                notes={notes}
+                mode={nowTab}
+                loading={authLoading || hubLoading || notesLoading}
+                isLoggedIn={isLoggedIn}
+                onNeedLogin={needLogin}
+                onCompose={(extras) => openCompose(null, extras)}
+                onEdit={(n) => openCompose(n)}
+                onChanged={async () => {
+                  await refreshHub();
+                }}
+                toast={showToast}
+              />
+            )
           ) : nav === "explore" ? (
             renderExploreMain()
           ) : (
@@ -1411,6 +1468,76 @@ export default function AppShell({
       </div>
 
       {toast ? <div className="toast">{toast}</div> : null}
+
+      {practiceDetail ? (
+        <PracticeDetailModal
+          detail={{
+            note:
+              notes.find(
+                (x) => String(x.id) === String(practiceDetail.note?.id),
+              ) || practiceDetail.note,
+            occurrenceAt: practiceDetail.occurrenceAt,
+          }}
+          onClose={() => setPracticeDetail(null)}
+          onEdit={(n) => {
+            setPracticeDetail(null);
+            openCompose(n);
+          }}
+          onChanged={async () => {
+            await refreshHub();
+          }}
+          toast={showToast}
+        />
+      ) : null}
+
+      {createMenuOpen ? (
+        <div
+          className="create-menu-backdrop"
+          role="presentation"
+          onClick={() => setCreateMenuOpen(false)}
+        >
+          <div
+            className="create-menu-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-menu-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="create-menu-title">记持</h3>
+            <button
+              type="button"
+              className="create-menu-item"
+              onClick={() => pickCreateKind("practice")}
+            >
+              <strong>践行</strong>
+              <span className="sub">添加践行</span>
+            </button>
+            <button
+              type="button"
+              className="create-menu-item"
+              onClick={() => pickCreateKind("insight")}
+            >
+              <strong>感悟</strong>
+              <span className="sub">分享感悟</span>
+            </button>
+            <button
+              type="button"
+              className="create-menu-item"
+              onClick={() => pickCreateKind("thought")}
+            >
+              <strong>碎碎念</strong>
+              <span className="sub">新念头</span>
+            </button>
+            <button
+              type="button"
+              className="btn ghost create-menu-cancel"
+              onClick={() => setCreateMenuOpen(false)}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {leaveDlg ? (
         <div className="leave-dialog-backdrop" role="presentation">

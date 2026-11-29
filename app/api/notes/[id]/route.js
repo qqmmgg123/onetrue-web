@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import { readAccessToken } from "../../../../lib/server/session";
-import {
-  authGetUser,
-  fetchProfileServer,
-  hasServerSupabase,
-} from "../../../../lib/server/supabase";
+import { authGetUser, hasServerSupabase } from "../../../../lib/server/supabase";
 import { restGet, restPatch, restPost } from "../../../../lib/server/rest";
+import { normalizeNoteKind } from "../../../../lib/ai-plain";
 import { resolveNoteTitleForSave } from "../../../../lib/format";
 import {
   NOTE_SELECT,
@@ -63,7 +60,11 @@ export async function PATCH(request, { params }) {
 
     if (body.body != null) patch.body = String(body.body);
     if (body.format != null) patch.format = String(body.format);
-    if (body.kind != null) patch.kind = String(body.kind).trim() || cur.kind;
+    if (body.kind != null) {
+      const nk =
+        normalizeNoteKind(body.kind, { fallbackThought: true }) || cur.kind;
+      patch.kind = nk;
+    }
     if (body.city != null) patch.city = String(body.city).trim();
     if (body.coverUrl != null || body.cover_url != null) {
       patch.cover_url = String(body.coverUrl ?? body.cover_url ?? "").trim();
@@ -71,6 +72,10 @@ export async function PATCH(request, { params }) {
     if (body.sortOrder != null || body.sort_order != null) {
       const so = Number(body.sortOrder ?? body.sort_order);
       if (Number.isFinite(so)) patch.sort_order = Math.trunc(so);
+    }
+    if (body.parentUuid !== undefined || body.parent_uuid !== undefined) {
+      const raw = body.parentUuid ?? body.parent_uuid;
+      patch.parent_uuid = raw ? String(raw).trim() || null : null;
     }
     if (body.pinnedAt !== undefined || body.pinned_at !== undefined) {
       const raw = body.pinnedAt ?? body.pinned_at;
@@ -89,33 +94,18 @@ export async function PATCH(request, { params }) {
       }
     }
 
-    const nextKind = patch.kind || cur.kind;
-    if (nextKind === "admonition" || cur.kind === "admonition") {
-      const profile = await fetchProfileServer(user.id, token);
-      if (!profile?.isAdmin) {
-        return NextResponse.json(
-          { error: "仅管理员可推荐谏言" },
-          { status: 403 },
-        );
-      }
-    }
+    const nextKind =
+      normalizeNoteKind(patch.kind || cur.kind, { fallbackThought: true }) ||
+      "thought";
+    patch.kind = nextKind;
     const nextBody = patch.body != null ? patch.body : cur.body;
     const nextFormat = patch.format || cur.format || "quill";
     // 与 App 一致：笔记/备忘空标题用正文截取
     if (body.title != null || body.body != null || body.kind != null) {
       const rawTitle =
         body.title != null ? body.title : cur.title || "";
-      if (
-        (nextKind === "schedule" || nextKind === "article") &&
-        !String(rawTitle || "").trim()
-      ) {
-        return NextResponse.json(
-          {
-            error:
-              nextKind === "schedule" ? "日常必须填写标题" : "文章必须填写标题",
-          },
-          { status: 400 },
-        );
+      if (nextKind === "insight" && !String(rawTitle || "").trim()) {
+        return NextResponse.json({ error: "感悟必须填写标题" }, { status: 400 });
       }
       patch.title = resolveNoteTitleForSave({
         kind: nextKind,
@@ -146,7 +136,7 @@ export async function PATCH(request, { params }) {
       body.remind_offset_min != null ||
       body.kind != null;
 
-    if (recurTouched || nextKind !== "schedule") {
+    if (recurTouched || nextKind !== "practice") {
       const recur = recurFieldsFromBody(
         {
           ...body,
@@ -166,29 +156,26 @@ export async function PATCH(request, { params }) {
       Object.assign(patch, recur);
     }
 
-    if (nextKind === "schedule") {
+    if (nextKind === "practice") {
       const scheduleAt =
         patch.schedule_at !== undefined
           ? patch.schedule_at
           : cur.schedule_at;
-      const offset =
-        patch.remind_offset_min != null
-          ? patch.remind_offset_min
-          : cur.remind_offset_min ?? 0;
-      if (!scheduleAt) {
-        patch.schedule_at = now;
-      }
-      const sched = patch.schedule_at || scheduleAt || now;
-      if (offset < 0) {
-        patch.remind_at = null;
-      } else if (body.remindAt === undefined) {
-        patch.remind_at = new Date(
-          new Date(sched).getTime() - offset * 60000,
-        ).toISOString();
-      }
-    } else if (nextKind === "memo") {
-      patch.schedule_at = null;
-      if (body.noRemind === true || body.remindOffsetMin === -1) {
+      if (scheduleAt) {
+        const offset =
+          patch.remind_offset_min != null
+            ? patch.remind_offset_min
+            : cur.remind_offset_min ?? 0;
+        const sched = scheduleAt;
+        if (offset < 0) {
+          patch.remind_at = null;
+        } else if (body.remindAt === undefined) {
+          patch.remind_at = new Date(
+            new Date(sched).getTime() - offset * 60000,
+          ).toISOString();
+        }
+      } else {
+        patch.schedule_at = null;
         patch.remind_at = null;
       }
     } else {
@@ -202,10 +189,15 @@ export async function PATCH(request, { params }) {
     } else if (body.listingStatus === "draft" || body.list === false) {
       listingStatus = "draft";
     }
-    if (nextKind === "admonition") {
-      listingStatus = "listed";
-    } else if (nextKind !== "article") {
+    const nextParent =
+      patch.parent_uuid !== undefined ? patch.parent_uuid : cur.parent_uuid;
+    const isChapter = Boolean(nextParent);
+    if (nextKind !== "insight") {
       listingStatus = "draft";
+      patch.cover_url = "";
+      patch.parent_uuid = null;
+    } else if (isChapter) {
+      // 章节无封面
       patch.cover_url = "";
     }
     patch.listing_status = listingStatus;
@@ -221,13 +213,11 @@ export async function PATCH(request, { params }) {
     ) {
       const kind = nextKind;
       patch.title =
-        kind === "article"
-          ? "无标题文章"
-          : kind === "memo"
-            ? "备忘"
-            : kind === "schedule"
-              ? "日程"
-              : "随笔";
+        kind === "insight"
+          ? "无标题感悟"
+          : kind === "practice"
+            ? "践行"
+            : "念头";
     }
 
     const text = patch.body != null ? patch.body : cur.body || "";
@@ -314,6 +304,16 @@ export async function DELETE(request, { params }) {
     const saved = Array.isArray(rows) ? rows[0] : rows;
     if (!saved) {
       return NextResponse.json({ error: "笔记不存在" }, { status: 404 });
+    }
+    // 删父篇时级联软删子章
+    if (!saved.parent_uuid && saved.kind === "insight") {
+      try {
+        await restPatch(
+          `/notes?parent_uuid=eq.${encodeURIComponent(id)}&owner_id=eq.${user.id}&deleted_at=is.null`,
+          { deleted_at: now, updated_at: now },
+          { accessToken: token },
+        );
+      } catch (_) {}
     }
     return NextResponse.json({ ok: true, note: mapNote(saved) });
   } catch (e) {

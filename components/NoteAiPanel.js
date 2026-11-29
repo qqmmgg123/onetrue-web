@@ -17,30 +17,82 @@ import { noteDraftAi, visionUnderstand } from "../lib/api";
 import VoiceMicButton from "./VoiceMicButton";
 
 const WELCOME =
-  "我可以帮你改上方这篇：润色、排版、改形态/提醒/重复/上架…\n点右上角可开新对话；历史只属于这篇笔记。";
+  "我可以帮你改上方这篇：润色、排版、改形态/提醒/重复/上架…\n点右上角可开新对话；历史可切换，只属于这篇笔记。";
 
-function storageKey(refKey) {
+function legacyKey(refKey) {
   return `tihu.noteAi.v1.${refKey || "draft"}`;
 }
 
-function loadMessages(refKey) {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(storageKey(refKey));
-    const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list : [];
-  } catch (_) {
-    return [];
-  }
+function sessionsKey(refKey) {
+  return `tihu.noteAi.sessions.v1.${refKey || "draft"}`;
 }
 
-function saveMessages(refKey, messages) {
+function newSessionId() {
+  return `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function welcomeMessages() {
+  return [{ role: "assistant", content: WELCOME }];
+}
+
+function sessionTitleFromMessages(messages) {
+  const user = (messages || []).find((m) => m.role === "user");
+  const t = String(user?.content || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return "新对话";
+  return t.length > 24 ? `${t.slice(0, 24)}…` : t;
+}
+
+function loadStore(refKey) {
+  if (typeof window === "undefined") {
+    const id = "draft";
+    return {
+      activeId: id,
+      sessions: [{ id, title: "新对话", updatedAt: 0, messages: welcomeMessages() }],
+    };
+  }
+  try {
+    const raw = window.localStorage.getItem(sessionsKey(refKey));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.sessions) && parsed.sessions.length) {
+        return parsed;
+      }
+    }
+  } catch (_) {}
+  // 迁移旧版单会话
+  let messages = welcomeMessages();
+  try {
+    const legacy = window.localStorage.getItem(legacyKey(refKey));
+    const list = legacy ? JSON.parse(legacy) : [];
+    if (Array.isArray(list) && list.length) messages = list;
+  } catch (_) {}
+  const id = newSessionId();
+  return {
+    activeId: id,
+    sessions: [
+      {
+        id,
+        title: sessionTitleFromMessages(messages),
+        updatedAt: Date.now(),
+        messages,
+      },
+    ],
+  };
+}
+
+function saveStore(refKey, store) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(
-      storageKey(refKey),
-      JSON.stringify(messages.slice(-40)),
-    );
+    const trimmed = {
+      activeId: store.activeId,
+      sessions: (store.sessions || []).slice(0, 30).map((s) => ({
+        ...s,
+        messages: (s.messages || []).slice(-40),
+      })),
+    };
+    window.localStorage.setItem(sessionsKey(refKey), JSON.stringify(trimmed));
   } catch (_) {}
 }
 
@@ -59,7 +111,8 @@ export default function NoteAiPanel({
   onBusyChange,
 }) {
   const open = sideLayout ? true : expanded;
-  const [messages, setMessages] = useState([]);
+  const [store, setStore] = useState(() => loadStore(refKey));
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingImage, setPendingImage] = useState(null); // { file, url }
@@ -68,19 +121,19 @@ export default function NoteAiPanel({
   const fileRef = useRef(null);
   const voiceInserting = useRef(false);
 
+  const active =
+    store.sessions.find((s) => s.id === store.activeId) || store.sessions[0];
+  const messages = active?.messages || welcomeMessages();
+
   useEffect(() => {
-    const loaded = loadMessages(refKey);
-    setMessages(
-      loaded.length
-        ? loaded
-        : [{ role: "assistant", content: WELCOME }],
-    );
+    setStore(loadStore(refKey));
+    setHistoryOpen(false);
   }, [refKey]);
 
   useEffect(() => {
     const el = logRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, busy, expanded]);
+  }, [messages, busy, expanded, store.activeId]);
 
   useEffect(() => {
     return () => {
@@ -92,9 +145,22 @@ export default function NoteAiPanel({
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
 
-  function persist(next) {
-    setMessages(next);
-    saveMessages(refKey, next);
+  function persist(nextMessages) {
+    setStore((prev) => {
+      const sessions = prev.sessions.map((s) =>
+        s.id === prev.activeId
+          ? {
+              ...s,
+              messages: nextMessages,
+              title: sessionTitleFromMessages(nextMessages),
+              updatedAt: Date.now(),
+            }
+          : s,
+      );
+      const next = { ...prev, sessions };
+      saveStore(refKey, next);
+      return next;
+    });
   }
 
   function onInputChange(e) {
@@ -398,12 +464,82 @@ export default function NoteAiPanel({
   }
 
   function newChat() {
-    const welcome = [{ role: "assistant", content: WELCOME }];
-    persist(welcome);
-    toast?.("已开新对话");
+    const id = newSessionId();
+    setStore((prev) => {
+      const next = {
+        activeId: id,
+        sessions: [
+          {
+            id,
+            title: "新对话",
+            updatedAt: Date.now(),
+            messages: welcomeMessages(),
+          },
+          ...prev.sessions,
+        ].slice(0, 30),
+      };
+      saveStore(refKey, next);
+      return next;
+    });
+    toast?.("已开新对话，之前的在「历史」里");
+  }
+
+  function switchSession(id) {
+    setStore((prev) => {
+      const next = { ...prev, activeId: id };
+      saveStore(refKey, next);
+      return next;
+    });
+    setHistoryOpen(false);
+  }
+
+  function deleteSession(id) {
+    setStore((prev) => {
+      if (prev.sessions.length <= 1) return prev;
+      let sessions = prev.sessions.filter((s) => s.id !== id);
+      let activeId = prev.activeId;
+      if (activeId === id) activeId = sessions[0]?.id;
+      if (!sessions.length) {
+        const nid = newSessionId();
+        sessions = [
+          {
+            id: nid,
+            title: "新对话",
+            updatedAt: Date.now(),
+            messages: welcomeMessages(),
+          },
+        ];
+        activeId = nid;
+      }
+      const next = { activeId, sessions };
+      saveStore(refKey, next);
+      return next;
+    });
+  }
+
+  function clearAllSessions() {
+    const id = newSessionId();
+    const next = {
+      activeId: id,
+      sessions: [
+        {
+          id,
+          title: "新对话",
+          updatedAt: Date.now(),
+          messages: welcomeMessages(),
+        },
+      ],
+    };
+    saveStore(refKey, next);
+    setStore(next);
+    setHistoryOpen(false);
+    toast?.("已清除本篇全部对话");
   }
 
   const canSend = Boolean(input.trim() || pendingImage) && !busy;
+  const historyList = [...store.sessions].sort(
+    (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0),
+  );
 
   return (
     <div
@@ -439,6 +575,16 @@ export default function NoteAiPanel({
             type="button"
             className="btn ghost"
             style={{ fontSize: 12, padding: "4px 8px" }}
+            disabled={busy}
+            onClick={() => setHistoryOpen(true)}
+          >
+            历史
+          </button>
+          <button
+            type="button"
+            className="btn ghost"
+            style={{ fontSize: 12, padding: "4px 8px" }}
+            disabled={busy}
             onClick={newChat}
           >
             新对话
@@ -530,6 +676,77 @@ export default function NoteAiPanel({
             </div>
           </div>
         </>
+      ) : null}
+
+      {historyOpen ? (
+        <div
+          className="note-ai-history-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="本篇对话历史"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            className="note-ai-history-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="note-ai-history-head">
+              <strong>本篇笔记的对话</strong>
+              <div className="note-ai-history-head-actions">
+                <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={historyList.length === 0}
+                  onClick={() => {
+                    if (window.confirm("清除本篇全部对话？")) clearAllSessions();
+                  }}
+                >
+                  清除全部
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setHistoryOpen(false)}
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+            <div className="note-ai-history-list">
+              {historyList.map((s) => {
+                const activeRow = s.id === store.activeId;
+                return (
+                  <div
+                    key={s.id}
+                    className={`note-ai-history-row${activeRow ? " on" : ""}`}
+                  >
+                    <button
+                      type="button"
+                      className="note-ai-history-pick"
+                      onClick={() => switchSession(s.id)}
+                    >
+                      <span className="note-ai-history-title">
+                        {s.title || "新对话"}
+                      </span>
+                      {activeRow ? (
+                        <span className="sub">当前</span>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={historyList.length <= 1}
+                      aria-label="删除对话"
+                      onClick={() => deleteSession(s.id)}
+                    >
+                      删
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

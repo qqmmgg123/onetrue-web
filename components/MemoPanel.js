@@ -3,37 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, excerpt, formatWhen } from "../lib/format";
-import QuillBodyView from "./QuillBodyView";
-
-/** 与 App memo_sort 对齐 */
-function memoGroup(n) {
-  if (n.completedAt) return 2;
-  if (n.pinnedAt) return 0;
-  return 1;
-}
-
-function sortMemos(notes) {
-  return (notes || [])
-    .filter((n) => n.kind === "memo")
-    .slice()
-    .sort((a, b) => {
-      const ga = memoGroup(a);
-      const gb = memoGroup(b);
-      if (ga !== gb) return ga - gb;
-      if (ga === 0) {
-        const c = String(b.pinnedAt || "").localeCompare(String(a.pinnedAt || ""));
-        if (c) return c;
-      } else if (ga === 2) {
-        const c = String(a.completedAt || "").localeCompare(
-          String(b.completedAt || ""),
-        );
-        if (c) return c;
-      }
-      const u = String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
-      if (u) return u;
-      return String(b.id || "").localeCompare(String(a.id || ""));
-    });
-}
+import {
+  isRecurringFreq,
+  nextOccurrenceAfter,
+  remindAtFromOffset,
+} from "../lib/note-recur";
+import {
+  PRACTICE_LIST_UNSCHEDULED,
+  practiceEmptyHint,
+  practiceFootTime,
+  sortPracticeList,
+} from "../lib/practice-list";
+import PracticeDetailModal from "./PracticeDetailModal";
 
 function memoExcerpt(n) {
   return excerpt(n.body || "", 180);
@@ -41,6 +22,7 @@ function memoExcerpt(n) {
 
 export default function MemoPanel({
   notes = [],
+  mode = PRACTICE_LIST_UNSCHEDULED,
   loading = false,
   isLoggedIn,
   onNeedLogin,
@@ -49,16 +31,17 @@ export default function MemoPanel({
   onChanged,
   toast,
 }) {
-  const [detail, setDetail] = useState(null);
+  const [detail, setDetail] = useState(null); // { note, occurrenceAt? }
+  const [deleteAsk, setDeleteAsk] = useState(null); // { note, occurrenceAt? }
   const [busyId, setBusyId] = useState("");
   const [modalBusy, setModalBusy] = useState("");
-  const [ordered, setOrdered] = useState(() => sortMemos(notes));
+  const [ordered, setOrdered] = useState(() => sortPracticeList(notes, mode));
   const [menuId, setMenuId] = useState("");
   const menuRef = useRef(null);
 
   useEffect(() => {
-    setOrdered(sortMemos(notes));
-  }, [notes]);
+    setOrdered(sortPracticeList(notes, mode));
+  }, [notes, mode]);
 
   useEffect(() => {
     if (!menuId) return undefined;
@@ -75,24 +58,58 @@ export default function MemoPanel({
     setModalBusy(message);
     try {
       await fn();
-      await onChanged?.();
+      if (typeof onChanged === "function") {
+        await onChanged();
+      }
     } finally {
       setModalBusy("");
     }
   }
 
-  async function confirmDelete(n) {
+  function askDelete(n, occurrenceAt = null) {
     if (!n?.id) return;
-    const title = displayTitle(n.title, n.body, "备忘", n.format);
-    if (!window.confirm(`确认删除「${title}」？`)) return;
-    setBusyId(n.id);
     setMenuId("");
+    const recurring =
+      Boolean(n.scheduleAt) && isRecurringFreq(n.recurFreq);
+    if (!recurring) {
+      const title = displayTitle(n.title, n.body, "践行", n.format);
+      if (!window.confirm(`确认删除「${title}」？`)) return;
+      runDelete(n, occurrenceAt, "all");
+      return;
+    }
+    setDeleteAsk({ note: n, occurrenceAt });
+  }
+
+  async function runDelete(n, occurrenceAt, delMode) {
+    setDeleteAsk(null);
+    setBusyId(n.id);
     try {
-      await withModalBusy("正在删除…", async () => {
-        await deleteNote(n.id);
-        if (detail?.id === n.id) setDetail(null);
-        toast?.("已删除");
-      });
+      await withModalBusy(
+        delMode === "one" ? "正在跳过此次…" : "正在删除…",
+        async () => {
+          if (delMode === "one") {
+            const after = occurrenceAt
+              ? new Date(occurrenceAt)
+              : new Date(n.scheduleAt);
+            const next = nextOccurrenceAfter(n, after);
+            if (!next) {
+              await deleteNote(n.id);
+            } else {
+              const offset = Number(n.remindOffsetMin ?? 0);
+              const remind = remindAtFromOffset(next, offset);
+              await updateNote(n.id, {
+                scheduleAt: next.toISOString(),
+                remindAt: remind ? remind.toISOString() : null,
+              });
+            }
+            toast?.(next ? "已跳过此次" : "已删除");
+          } else {
+            await deleteNote(n.id);
+            toast?.("已删除");
+          }
+          if (detail?.note?.id === n.id) setDetail(null);
+        },
+      );
     } catch (e) {
       toast?.(e.message || "删除失败");
     } finally {
@@ -128,19 +145,14 @@ export default function MemoPanel({
     }
   }
 
-  function openAdd() {
-    if (!isLoggedIn) return onNeedLogin?.();
-    onCompose?.({ kind: "memo" });
-  }
-
   if (loading) {
-    return <div className="panel-loading">加载备忘中…</div>;
+    return <div className="panel-loading">加载践行中…</div>;
   }
 
   if (!isLoggedIn) {
     return (
       <div className="empty login-cta">
-        <p>登录后开始写备忘</p>
+        <p>登录后开始写践行</p>
         <button type="button" className="btn" onClick={() => onNeedLogin?.()}>
           去登录
         </button>
@@ -148,8 +160,8 @@ export default function MemoPanel({
     );
   }
 
-  const detailNote = detail
-    ? list.find((x) => x.id === detail.id) || detail
+  const detailLive = detail?.note
+    ? { note: list.find((x) => x.id === detail.note.id) || detail.note, occurrenceAt: detail.occurrenceAt }
     : null;
 
   return (
@@ -163,18 +175,8 @@ export default function MemoPanel({
         </div>
       ) : null}
       <div className="memo-feed-grid memo-feed-list">
-        <button
-          type="button"
-          className="memo-feed-card memo-feed-add"
-          onClick={openAdd}
-        >
-          <div className="body">
-            <div className="card-title">＋ 添加备忘</div>
-            <div className="card-excerpt">写一条新的备忘</div>
-          </div>
-        </button>
         {list.map((n) => {
-          const title = displayTitle(n.title, n.body, "备忘", n.format);
+          const title = displayTitle(n.title, n.body, "践行", n.format);
           const done = Boolean(n.completedAt);
           const pinned = Boolean(n.pinnedAt);
           return (
@@ -186,7 +188,7 @@ export default function MemoPanel({
                 <button
                   type="button"
                   className="memo-feed-card-main"
-                  onClick={() => setDetail(n)}
+                  onClick={() => setDetail({ note: n })}
                 >
                   <div className={`card-title${done ? " struck" : ""}`}>
                     {title}
@@ -232,7 +234,7 @@ export default function MemoPanel({
                         disabled={busyId === n.id}
                         onClick={(e) => {
                           e.stopPropagation();
-                          confirmDelete(n);
+                          askDelete(n);
                         }}
                       >
                         删除
@@ -242,7 +244,9 @@ export default function MemoPanel({
                 </div>
               </div>
               <div className="memo-card-foot-row">
-                <span className="card-foot">{formatWhen(n.updatedAt)}</span>
+                <span className="card-foot">
+                  {practiceFootTime(n, mode, formatWhen)}
+                </span>
                 <div className="memo-card-actions">
                   <button
                     type="button"
@@ -275,70 +279,74 @@ export default function MemoPanel({
       </div>
       {list.length === 0 ? (
         <div className="empty" style={{ paddingTop: 8 }}>
-          还没有备忘。点「＋ 添加备忘」新建一条。
+          {practiceEmptyHint(mode)}
         </div>
       ) : null}
 
-      {detailNote ? (
+      {deleteAsk ? (
         <div
           className="memo-modal-backdrop"
           role="presentation"
-          onClick={() => setDetail(null)}
+          onClick={() => setDeleteAsk(null)}
         >
           <div
             className="memo-modal"
             role="dialog"
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: 360 }}
           >
-            <div className="memo-modal-bar">
+            <h2 className="memo-modal-title">删除重复践行</h2>
+            <p className="memo-modal-meta" style={{ marginBottom: 12 }}>
+              「
+              {displayTitle(
+                deleteAsk.note.title,
+                deleteAsk.note.body,
+                "践行",
+                deleteAsk.note.format,
+              )}
+              」是重复系列，要删除哪一种？
+            </p>
+            <div className="memo-modal-bar" style={{ borderTop: 0 }}>
               <button
                 type="button"
                 className="btn ghost"
-                onClick={() => setDetail(null)}
+                onClick={() => setDeleteAsk(null)}
               >
-                关闭
+                取消
               </button>
               <div style={{ flex: 1 }} />
-              {!detailNote.completedAt ? (
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => {
-                    setDetail(null);
-                    onEdit?.(detailNote);
-                  }}
-                >
-                  编辑
-                </button>
-              ) : null}
               <button
                 type="button"
                 className="btn ghost"
-                disabled={busyId === detailNote.id}
-                onClick={() => confirmDelete(detailNote)}
+                onClick={() =>
+                  runDelete(deleteAsk.note, deleteAsk.occurrenceAt, "one")
+                }
               >
-                删除
+                仅此次
               </button>
-            </div>
-            <h2 className="memo-modal-title">
-              {String(detailNote.title || "").trim() ||
-                displayTitle(
-                  detailNote.title,
-                  detailNote.body,
-                  "备忘",
-                  detailNote.format,
-                )}
-            </h2>
-            <div className="memo-modal-meta">
-              添加时间{" "}
-              {formatWhen(detailNote.createdAt || detailNote.updatedAt)}
-            </div>
-            <div className="memo-modal-body">
-              <QuillBodyView body={detailNote.body} format={detailNote.format} />
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  runDelete(deleteAsk.note, deleteAsk.occurrenceAt, "all")
+                }
+              >
+                全部重复
+              </button>
             </div>
           </div>
         </div>
+      ) : null}
+
+      {detailLive ? (
+        <PracticeDetailModal
+          detail={detailLive}
+          onClose={() => setDetail(null)}
+          onEdit={onEdit}
+          onChanged={onChanged}
+          toast={toast}
+        />
       ) : null}
     </div>
   );

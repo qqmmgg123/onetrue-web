@@ -9,13 +9,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CAL_EVENT_GUTTER_PX,
-  calendarTimeFromY,
+  CAL_SNAP_MIN,
+  applyOptimisticMoves,
   layoutCalendarEvents,
+  occKey,
+  resolveCalendarSnap,
 } from "../lib/calendar-layout";
 import { displayTitle, formatWhen } from "../lib/format";
 import { expandOccurrences } from "../lib/note-recur";
 
-const HOUR_START = 6;
+const HOUR_START = 0;
 const HOUR_END = 23;
 const ROW_H = 48;
 const WD = ["一", "二", "三", "四", "五", "六", "日"];
@@ -64,7 +67,10 @@ function notesByDay(notes, from, to) {
     from || new Date(new Date().getFullYear() - 1, 0, 1);
   const windowTo = to || new Date(new Date().getFullYear() + 2, 11, 31);
   for (const n of notes || []) {
-    if (n.kind === "schedule" && n.scheduleAt) {
+    if (
+      (n.kind === "practice" || n.kind === "schedule") &&
+      n.scheduleAt
+    ) {
       const occ = expandOccurrences(n, { from: windowFrom, to: windowTo });
       for (const at of occ) {
         const k = dateKey(at);
@@ -109,14 +115,17 @@ function useLongPress(onLong, ms = 450) {
   };
 }
 
-function EventChip({ laid, onTapNote, onMoveNote }) {
+function EventChip({
+  laid,
+  fading,
+  onTapNote,
+  onDragPointerDown,
+  onDragPointerMove,
+  onDragPointerUp,
+  onDragPointerCancel,
+}) {
   const { data, startMin, endMin, leftFrac, widthFrac } = laid;
   const { note, at } = data;
-  const chipRef = useRef(null);
-  const drag = useRef(null);
-  const [offset, setOffset] = useState(null);
-  const [dragging, setDragging] = useState(false);
-
   const top = (startMin / 60 - HOUR_START) * ROW_H;
   const height = Math.max(22, ((endMin - startMin) / 60) * ROW_H - 4);
   const gutter = CAL_EVENT_GUTTER_PX;
@@ -127,96 +136,20 @@ function EventChip({ laid, onTapNote, onMoveNote }) {
     left: `calc((100% - ${gutter}px) * ${leftFrac} + 2px)`,
     width: `calc((100% - ${gutter}px) * ${widthFrac} - 4px)`,
     right: "auto",
-    ...(offset
-      ? {
-          transform: `translate(${offset.dx}px, ${offset.dy}px)`,
-          zIndex: 20,
-          opacity: 0.9,
-          pointerEvents: "none",
-        }
-      : null),
+    opacity: fading ? 0.28 : undefined,
   };
-
-  function endDrag(e) {
-    const s = drag.current;
-    drag.current = null;
-    setOffset(null);
-    setDragging(false);
-    if (!s?.moved) return;
-    const cols = document.querySelectorAll(".cal-day-col[data-day]");
-    let targetDay = null;
-    let localY = 0;
-    for (const col of cols) {
-      const r = col.getBoundingClientRect();
-      if (
-        e.clientX >= r.left &&
-        e.clientX < r.right &&
-        e.clientY >= r.top &&
-        e.clientY < r.bottom
-      ) {
-        const raw = col.getAttribute("data-day");
-        targetDay = raw ? new Date(raw) : null;
-        localY = e.clientY - r.top;
-        break;
-      }
-    }
-    if (!targetDay || Number.isNaN(targetDay.getTime())) return;
-    const toAt = calendarTimeFromY({
-      day: targetDay,
-      localY,
-      rowH: ROW_H,
-      hourStart: HOUR_START,
-      hourEnd: HOUR_END,
-    });
-    onMoveNote?.(note, at, toAt);
-  }
 
   return (
     <button
-      ref={chipRef}
       type="button"
-      className={`cal-event-chip${dragging ? " dragging" : ""}`}
+      className={`cal-event-chip${fading ? " dragging" : ""}`}
       style={style}
       title={displayTitle(note.title, note.body)}
-      onPointerDown={(e) => {
-        if (e.pointerType === "mouse" && e.button !== 0) return;
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        drag.current = {
-          x: e.clientX,
-          y: e.clientY,
-          moved: false,
-        };
-      }}
-      onPointerMove={(e) => {
-        const s = drag.current;
-        if (!s) return;
-        const dx = e.clientX - s.x;
-        const dy = e.clientY - s.y;
-        if (!s.moved && dx * dx + dy * dy < 36) return;
-        if (!s.moved) {
-          s.moved = true;
-          setDragging(true);
-        }
-        setOffset({ dx, dy });
-      }}
-      onPointerUp={(e) => {
-        const s = drag.current;
-        if (!s) return;
-        if (!s.moved) {
-          drag.current = null;
-          e.stopPropagation();
-          onTapNote?.(note);
-          return;
-        }
-        endDrag(e);
-      }}
-      onPointerCancel={() => {
-        drag.current = null;
-        setOffset(null);
-        setDragging(false);
-      }}
+      onPointerDown={(e) => onDragPointerDown?.(e, { note, at, startMin, endMin })}
+      onPointerMove={(e) => onDragPointerMove?.(e)}
+      onPointerUp={(e) => onDragPointerUp?.(e, { note, at })}
+      onPointerCancel={(e) => onDragPointerCancel?.(e)}
       onClick={(e) => {
-        // 点击由 pointerUp 处理，避免拖完再触发
         e.preventDefault();
         e.stopPropagation();
       }}
@@ -229,10 +162,15 @@ function EventChip({ laid, onTapNote, onMoveNote }) {
 function DayColumn({
   day,
   events,
+  preview,
+  dragOccKey,
   onTapSlot,
   onLongPressSlot,
   onTapNote,
-  onMoveNote,
+  onDragPointerDown,
+  onDragPointerMove,
+  onDragPointerUp,
+  onDragPointerCancel,
 }) {
   const hours = [];
   for (let h = HOUR_START; h <= HOUR_END; h++) hours.push(h);
@@ -243,6 +181,15 @@ function DayColumn({
   const laid = layoutCalendarEvents(visible, {
     startMinuteOf: (e) => e.at.getHours() * 60 + e.at.getMinutes(),
   });
+
+  const showPreview =
+    preview && preview.dayKey === dateKey(day) && preview.startMin != null;
+  const previewTop = showPreview
+    ? (preview.startMin / 60 - HOUR_START) * ROW_H
+    : 0;
+  const previewH = showPreview
+    ? Math.max(22, ((preview.durationMin || 60) / 60) * ROW_H - 4)
+    : 0;
 
   return (
     <div className="cal-day-col" data-day={day.toISOString()}>
@@ -255,14 +202,35 @@ function DayColumn({
           onLongPressSlot={onLongPressSlot}
         />
       ))}
-      {laid.map((item) => (
-        <EventChip
-          key={`${item.data.note.id}-${item.data.at.getTime()}`}
-          laid={item}
-          onTapNote={onTapNote}
-          onMoveNote={onMoveNote}
-        />
-      ))}
+      {laid.map((item) => {
+        const key = occKey(item.data.note.id, item.data.at);
+        return (
+          <EventChip
+            key={key}
+            laid={item}
+            fading={dragOccKey === key}
+            onTapNote={onTapNote}
+            onDragPointerDown={onDragPointerDown}
+            onDragPointerMove={onDragPointerMove}
+            onDragPointerUp={onDragPointerUp}
+            onDragPointerCancel={onDragPointerCancel}
+          />
+        );
+      })}
+      {showPreview ? (
+        <div
+          className="cal-event-chip cal-event-preview"
+          style={{
+            top: previewTop,
+            height: previewH,
+            left: 2,
+            right: CAL_EVENT_GUTTER_PX,
+            width: "auto",
+          }}
+        >
+          {preview.title}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -295,11 +263,121 @@ function WeekTimeline({
   onTapSlot,
   onLongPressSlot,
   onTapNote,
-  onMoveNote,
+  onCommitMove,
 }) {
   const hours = [];
   for (let h = HOUR_START; h <= HOUR_END; h++) hours.push(h);
   const gridH = hours.length * ROW_H;
+  const bodyRef = useRef(null);
+  const dragRef = useRef(null);
+  const [preview, setPreview] = useState(null);
+
+  const snapFromPointer = useCallback((clientX, clientY) => {
+    const cols = bodyRef.current?.querySelectorAll(".cal-day-col[data-day]");
+    return resolveCalendarSnap({
+      clientX,
+      clientY,
+      colEls: cols,
+      rowH: ROW_H,
+      hourStart: HOUR_START,
+      hourEnd: HOUR_END,
+      snapMin: CAL_SNAP_MIN,
+    });
+  }, []);
+
+  const onDragPointerDown = useCallback((e, meta) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      moved: false,
+      note: meta.note,
+      at: meta.at,
+      startMin: meta.startMin,
+      durationMin: Math.max(15, (meta.endMin || meta.startMin + 60) - meta.startMin),
+      lastDayKey: null,
+      lastStartMin: null,
+      title: displayTitle(meta.note.title, meta.note.body),
+    };
+  }, []);
+
+  const onDragPointerMove = useCallback(
+    (e) => {
+      const s = dragRef.current;
+      if (!s) return;
+      const dx = e.clientX - s.x;
+      const dy = e.clientY - s.y;
+      if (!s.moved && dx * dx + dy * dy < 36) return;
+      s.moved = true;
+      const snap = snapFromPointer(e.clientX, e.clientY);
+      if (!snap) return;
+      // 仅日列变化或 15 分钟格变化时更新预览
+      if (
+        s.lastDayKey === snap.dayKey &&
+        s.lastStartMin === snap.startMin
+      ) {
+        return;
+      }
+      s.lastDayKey = snap.dayKey;
+      s.lastStartMin = snap.startMin;
+      s.lastAt = snap.at;
+      setPreview({
+        dayKey: snap.dayKey,
+        startMin: snap.startMin,
+        durationMin: s.durationMin,
+        title: s.title,
+        noteId: s.note.id,
+        fromAt: s.at,
+        toAt: snap.at,
+      });
+    },
+    [snapFromPointer],
+  );
+
+  const finishDrag = useCallback(
+    async (e, { note, at }, cancelled) => {
+      const s = dragRef.current;
+      dragRef.current = null;
+      if (!s) return;
+      if (!s.moved) {
+        setPreview(null);
+        if (!cancelled) onTapNote?.(note, at);
+        return;
+      }
+      const toAt =
+        s.lastAt ||
+        snapFromPointer(e.clientX, e.clientY)?.at ||
+        null;
+      setPreview(null);
+      if (cancelled || !toAt) return;
+      if (toAt.getTime() === at.getTime()) return;
+      await onCommitMove?.(note, at, toAt);
+    },
+    [onCommitMove, onTapNote, snapFromPointer],
+  );
+
+  const onDragPointerUp = useCallback(
+    (e, meta) => {
+      finishDrag(e, meta, false);
+    },
+    [finishDrag],
+  );
+
+  const onDragPointerCancel = useCallback(
+    (e) => {
+      const s = dragRef.current;
+      if (!s) return;
+      finishDrag(e, { note: s.note, at: s.at }, true);
+    },
+    [finishDrag],
+  );
+
+  const dragOccKey = preview
+    ? occKey(preview.noteId, preview.fromAt)
+    : dragRef.current?.moved
+      ? occKey(dragRef.current.note.id, dragRef.current.at)
+      : "";
 
   return (
     <div className="cal-timeline" style={{ ["--cal-cols"]: days.length }}>
@@ -322,7 +400,11 @@ function WeekTimeline({
         })}
       </div>
       <div className="cal-timeline-scroll">
-        <div className="cal-timeline-body" style={{ height: gridH }}>
+        <div
+          className="cal-timeline-body"
+          style={{ height: gridH }}
+          ref={bodyRef}
+        >
           <div className="cal-gutter cal-gutter-hours">
             {hours.map((h) => (
               <div key={h} className="cal-hour-label" style={{ height: ROW_H }}>
@@ -335,10 +417,15 @@ function WeekTimeline({
               key={dateKey(d)}
               day={d}
               events={byDay[dateKey(d)] || []}
+              preview={preview}
+              dragOccKey={dragOccKey}
               onTapSlot={onTapSlot}
               onLongPressSlot={onLongPressSlot}
               onTapNote={onTapNote}
-              onMoveNote={onMoveNote}
+              onDragPointerDown={onDragPointerDown}
+              onDragPointerMove={onDragPointerMove}
+              onDragPointerUp={onDragPointerUp}
+              onDragPointerCancel={onDragPointerCancel}
             />
           ))}
         </div>
@@ -481,7 +568,7 @@ export function CalendarSidebar({
                 <button
                   type="button"
                   className="hub-row-main"
-                  onClick={() => onOpenNote?.(note)}
+                  onClick={() => onOpenNote?.(note, at)}
                 >
                   <div className="row-top">
                     <span className="label">
@@ -510,6 +597,8 @@ export default function CalendarPanel({
   const today = useMemo(() => dateOnly(new Date()), []);
   const controlled = selectedProp != null && typeof onSelect === "function";
   const [innerSelected, setInnerSelected] = useState(() => today);
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [optimistic, setOptimistic] = useState({});
   const selected = controlled ? dateOnly(selectedProp) : innerSelected;
 
   const setSelected = useCallback(
@@ -544,13 +633,18 @@ export default function CalendarPanel({
     return addDays(selected, -1);
   }, [narrow, weekStart, selected]);
 
-  const byDay = useMemo(() => {
+  const byDayRaw = useMemo(() => {
     const anchor = narrow ? selected : weekStart;
     const from = addMonths(startOfMonth(anchor), -2);
     const to = addMonths(startOfMonth(anchor), 4);
     to.setHours(23, 59, 59, 999);
     return notesByDay(notes, from, to);
   }, [notes, weekStart, selected, narrow]);
+
+  const byDay = useMemo(
+    () => applyOptimisticMoves(byDayRaw, optimistic),
+    [byDayRaw, optimistic],
+  );
 
   const viewDays = useMemo(
     () => Array.from({ length: dayCount }, (_, i) => addDays(rangeStart, i)),
@@ -575,14 +669,35 @@ export default function CalendarPanel({
     [onCreateSchedule, setSelected],
   );
 
-  const handleMoveNote = useCallback(
-    (note, fromAt, toAt) => {
+  const handleCommitMove = useCallback(
+    async (note, fromAt, toAt) => {
       if (!note || !toAt) return;
       if (fromAt && toAt.getTime() === fromAt.getTime()) return;
+      if (moveBusy) return;
+      const key = occKey(note.id, fromAt);
+      // 松开立刻留在新格；失败再回滚
+      setOptimistic((prev) => ({ ...prev, [key]: toAt }));
       setSelected(dateOnly(toAt));
-      onMoveNote?.(note, fromAt, toAt);
+      setMoveBusy(true);
+      try {
+        await onMoveNote?.(note, fromAt, toAt);
+        setOptimistic((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      } catch (err) {
+        setOptimistic((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        throw err;
+      } finally {
+        setMoveBusy(false);
+      }
     },
-    [onMoveNote, setSelected],
+    [onMoveNote, setSelected, moveBusy],
   );
 
   function shiftRange(dir) {
@@ -598,6 +713,14 @@ export default function CalendarPanel({
 
   return (
     <div className={`cal-root${narrow ? " cal-narrow" : ""}`}>
+      {moveBusy ? (
+        <div className="memo-busy-backdrop" role="alert" aria-busy="true">
+          <div className="memo-busy-dialog">
+            <div className="memo-busy-spinner" />
+            <span>时间重新设置中…</span>
+          </div>
+        </div>
+      ) : null}
       <div className="cal-head">
         <button
           type="button"
@@ -636,7 +759,7 @@ export default function CalendarPanel({
         onTapSlot={onTapSlot}
         onLongPressSlot={onLongPressSlot}
         onTapNote={onOpenNote}
-        onMoveNote={handleMoveNote}
+        onCommitMove={handleCommitMove}
       />
     </div>
   );
