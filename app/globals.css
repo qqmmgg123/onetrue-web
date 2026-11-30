@@ -2107,6 +2107,33 @@ button.hub-row {
   color: var(--muted);
 }
 
+.almanac-banner {
+  margin: 12px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, #e8e8e8);
+  border-radius: 12px;
+  background: #f7f7f7;
+}
+
+.almanac-line {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.almanac-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg, #1a1a1a);
+  margin-bottom: 4px;
+}
+
+.almanac-k {
+  font-weight: 600;
+  color: #333;
+  margin-right: 8px;
+}
+
 .memo-card-foot-row {
   display: flex;
   align-items: center;

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  createNote,
   fetchArticleById,
   fetchListedArticles,
   fetchFollowingArticles,
@@ -16,6 +17,7 @@ import {
   toggleFavorite,
   updateNote,
 } from "../lib/api";
+import { ensureDefaultPractices } from "../lib/default-practices";
 import { displayTitle, excerpt, formatWhen, snippet } from "../lib/format";
 import {
   listArticleReads,
@@ -261,12 +263,25 @@ export default function AppShell({
       notesOffsetRef.current = offset + batch.length;
       notesHasMoreRef.current = hasMore;
       setNotesHasMore(hasMore);
+      if (reset && !hasMore && user?.id) {
+        const seeded = await ensureDefaultPractices(
+          batch,
+          user.id,
+          createNote,
+        );
+        if (seeded) {
+          const again = await fetchMyNotes({ limit: 40, offset: 0 });
+          const next = again?.notes || (Array.isArray(again) ? again : []);
+          setNotes(next);
+          notesOffsetRef.current = next.length;
+        }
+      }
     } finally {
       notesBusyRef.current = false;
       setNotesLoading(false);
       setNotesLoadingMore(false);
     }
-  }, [isLoggedIn]);
+  }, [isLoggedIn, user?.id]);
 
   const refreshHub = useCallback(async () => {
     if (!isLoggedIn) {

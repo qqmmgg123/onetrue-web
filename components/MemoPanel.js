@@ -9,11 +9,13 @@ import {
   remindAtFromOffset,
 } from "../lib/note-recur";
 import {
+  PRACTICE_LIST_TODAY,
   PRACTICE_LIST_UNSCHEDULED,
   practiceEmptyHint,
   practiceFootTime,
-  sortPracticeList,
+  practiceListItems,
 } from "../lib/practice-list";
+import AlmanacBanner from "./AlmanacBanner";
 import PracticeDetailModal from "./PracticeDetailModal";
 
 function memoExcerpt(n) {
@@ -35,12 +37,12 @@ export default function MemoPanel({
   const [deleteAsk, setDeleteAsk] = useState(null); // { note, occurrenceAt? }
   const [busyId, setBusyId] = useState("");
   const [modalBusy, setModalBusy] = useState("");
-  const [ordered, setOrdered] = useState(() => sortPracticeList(notes, mode));
+  const [ordered, setOrdered] = useState(() => practiceListItems(notes, mode));
   const [menuId, setMenuId] = useState("");
   const menuRef = useRef(null);
 
   useEffect(() => {
-    setOrdered(sortPracticeList(notes, mode));
+    setOrdered(practiceListItems(notes, mode));
   }, [notes, mode]);
 
   useEffect(() => {
@@ -131,10 +133,33 @@ export default function MemoPanel({
     }
   }
 
-  async function toggleDone(n) {
+  async function toggleDone(n, occurrenceAt) {
     const done = Boolean(n.completedAt);
+    const recurring = isRecurringFreq(n.recurFreq) && n.scheduleAt;
     try {
       await withModalBusy(done ? "取消办结…" : "办结中…", async () => {
+        if (!done && recurring) {
+          const after = occurrenceAt
+            ? new Date(occurrenceAt)
+            : new Date(n.scheduleAt);
+          const next = nextOccurrenceAfter(n, after);
+          if (!next) {
+            await updateNote(n.id, {
+              completedAt: new Date().toISOString(),
+            });
+            toast?.("已办结");
+          } else {
+            const offset = Number(n.remindOffsetMin ?? 0);
+            const remind = remindAtFromOffset(next, offset);
+            await updateNote(n.id, {
+              scheduleAt: next.toISOString(),
+              remindAt: remind ? remind.toISOString() : null,
+              completedAt: null,
+            });
+            toast?.("已办结此次");
+          }
+          return;
+        }
         await updateNote(n.id, {
           completedAt: done ? null : new Date().toISOString(),
         });
@@ -161,7 +186,11 @@ export default function MemoPanel({
   }
 
   const detailLive = detail?.note
-    ? { note: list.find((x) => x.id === detail.note.id) || detail.note, occurrenceAt: detail.occurrenceAt }
+    ? {
+        note:
+          list.find((x) => x.note.id === detail.note.id)?.note || detail.note,
+        occurrenceAt: detail.occurrenceAt,
+      }
     : null;
 
   return (
@@ -174,21 +203,28 @@ export default function MemoPanel({
           </div>
         </div>
       ) : null}
+      {mode === PRACTICE_LIST_TODAY ? <AlmanacBanner /> : null}
       <div className="memo-feed-grid memo-feed-list">
-        {list.map((n) => {
+        {list.map((item) => {
+          const n = item.note;
           const title = displayTitle(n.title, n.body, "践行", n.format);
           const done = Boolean(n.completedAt);
           const pinned = Boolean(n.pinnedAt);
+          const occKey = item.occurrenceAt
+            ? new Date(item.occurrenceAt).toISOString()
+            : "";
           return (
             <div
-              key={n.id}
+              key={`${n.id}-${occKey}`}
               className={`memo-feed-card${done ? " is-done" : ""}${pinned ? " is-pinned" : ""}`}
             >
               <div className="memo-feed-card-top">
                 <button
                   type="button"
                   className="memo-feed-card-main"
-                  onClick={() => setDetail({ note: n })}
+                  onClick={() =>
+                    setDetail({ note: n, occurrenceAt: item.occurrenceAt })
+                  }
                 >
                   <div className={`card-title${done ? " struck" : ""}`}>
                     {title}
@@ -245,7 +281,7 @@ export default function MemoPanel({
               </div>
               <div className="memo-card-foot-row">
                 <span className="card-foot">
-                  {practiceFootTime(n, mode, formatWhen)}
+                  {practiceFootTime(n, mode, formatWhen, item.occurrenceAt)}
                 </span>
                 <div className="memo-card-actions">
                   <button
@@ -268,7 +304,7 @@ export default function MemoPanel({
                     <input
                       type="checkbox"
                       checked={done}
-                      onChange={() => toggleDone(n)}
+                      onChange={() => toggleDone(n, item.occurrenceAt)}
                     />
                   </label>
                 </div>
