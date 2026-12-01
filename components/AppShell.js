@@ -263,7 +263,7 @@ export default function AppShell({
       notesOffsetRef.current = offset + batch.length;
       notesHasMoreRef.current = hasMore;
       setNotesHasMore(hasMore);
-      if (reset && !hasMore && user?.id) {
+      if (reset && user?.id) {
         const seeded = await ensureDefaultPractices(
           batch,
           user.id,

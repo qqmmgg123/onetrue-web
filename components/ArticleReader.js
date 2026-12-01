@@ -20,6 +20,7 @@ import { articleSharePath } from "../lib/site";
 import { useAuth } from "./AuthProvider";
 import { IconHeart, IconStar } from "./icons";
 import QuillBodyView from "./QuillBodyView";
+import ReadAloudButton from "./ReadAloudButton";
 import UserAvatar from "./UserAvatar";
 
 const recentViewBump = new Map();
@@ -236,6 +237,11 @@ export default function ArticleReader({
           </div>
         </button>
         <div style={{ flex: 1 }} />
+        <ReadAloudButton
+          title={title}
+          body={article.body}
+          format={article.format}
+        />
         {!isMine && article.ownerId ? (
           <button
             className={`btn ghost ${following ? "on" : ""}`}
