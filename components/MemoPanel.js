@@ -9,6 +9,13 @@ import {
   remindAtFromOffset,
 } from "../lib/note-recur";
 import {
+  appendPracticeCompletion,
+  encodeCompletedOccurrences,
+  parseCompletedOccurrences,
+  removePracticeCompletion,
+} from "../lib/practice-completions";
+import {
+  PRACTICE_LIST_COMPLETED,
   PRACTICE_LIST_TODAY,
   PRACTICE_LIST_UNSCHEDULED,
   practiceEmptyHint,
@@ -133,37 +140,91 @@ export default function MemoPanel({
     }
   }
 
-  async function toggleDone(n, occurrenceAt) {
-    const done = Boolean(n.completedAt);
+  async function toggleDone(item) {
+    const n = item.note;
+    const occurrenceAt = item.occurrenceAt;
     const recurring = isRecurringFreq(n.recurFreq) && n.scheduleAt;
     try {
-      await withModalBusy(done ? "取消办结…" : "办结中…", async () => {
-        if (!done && recurring) {
-          const after = occurrenceAt
-            ? new Date(occurrenceAt)
-            : new Date(n.scheduleAt);
-          const next = nextOccurrenceAfter(n, after);
-          if (!next) {
-            await updateNote(n.id, {
-              completedAt: new Date().toISOString(),
-            });
-            toast?.("已办结");
-          } else {
-            const offset = Number(n.remindOffsetMin ?? 0);
-            const remind = remindAtFromOffset(next, offset);
-            await updateNote(n.id, {
-              scheduleAt: next.toISOString(),
-              remindAt: remind ? remind.toISOString() : null,
-              completedAt: null,
-            });
-            toast?.("已办结此次");
+      await withModalBusy(
+        mode === PRACTICE_LIST_COMPLETED || n.completedAt
+          ? "取消办结…"
+          : "办结中…",
+        async () => {
+          if (mode === PRACTICE_LIST_COMPLETED) {
+            if (item.seriesEnded) {
+              await updateNote(n.id, { completedAt: null });
+              toast?.("已恢复系列");
+              return;
+            }
+            if (occurrenceAt) {
+              const history = removePracticeCompletion(
+                parseCompletedOccurrences(n.completedOccurrences),
+                occurrenceAt,
+              );
+              await updateNote(n.id, {
+                completedOccurrences: encodeCompletedOccurrences(history),
+              });
+              toast?.("已取消此次办结");
+              return;
+            }
+            await updateNote(n.id, { completedAt: null });
+            toast?.("已恢复");
+            return;
           }
-          return;
-        }
+
+          if (!n.completedAt && recurring) {
+            const after = occurrenceAt
+              ? new Date(occurrenceAt)
+              : new Date(n.scheduleAt);
+            const history = appendPracticeCompletion(
+              parseCompletedOccurrences(n.completedOccurrences),
+              after,
+            );
+            const encoded = encodeCompletedOccurrences(history);
+            const next = nextOccurrenceAfter(n, after);
+            if (!next) {
+              await updateNote(n.id, {
+                completedOccurrences: encoded,
+                completedAt: new Date().toISOString(),
+              });
+              toast?.("已办结");
+            } else {
+              const offset = Number(n.remindOffsetMin ?? 0);
+              const remind = remindAtFromOffset(next, offset);
+              await updateNote(n.id, {
+                completedOccurrences: encoded,
+                scheduleAt: next.toISOString(),
+                remindAt: remind ? remind.toISOString() : null,
+                completedAt: null,
+              });
+              toast?.("已办结此次");
+            }
+            return;
+          }
+
+          const done = Boolean(n.completedAt);
+          await updateNote(n.id, {
+            completedAt: done ? null : new Date().toISOString(),
+          });
+          toast?.(done ? "已恢复" : "已办结");
+        },
+      );
+    } catch (e) {
+      toast?.(e.message || "操作失败");
+    }
+  }
+
+  async function endSeries(n) {
+    setMenuId("");
+    if (!window.confirm(`结束重复「${displayTitle(n.title, n.body, "践行", n.format)}」？整条系列将进入已办结。`)) {
+      return;
+    }
+    try {
+      await withModalBusy("结束中…", async () => {
         await updateNote(n.id, {
-          completedAt: done ? null : new Date().toISOString(),
+          completedAt: new Date().toISOString(),
         });
-        toast?.(done ? "已恢复" : "已办结");
+        toast?.("已结束重复");
       });
     } catch (e) {
       toast?.(e.message || "操作失败");
@@ -208,14 +269,22 @@ export default function MemoPanel({
         {list.map((item) => {
           const n = item.note;
           const title = displayTitle(n.title, n.body, "践行", n.format);
-          const done = Boolean(n.completedAt);
+          const done =
+            mode === PRACTICE_LIST_COMPLETED || Boolean(n.completedAt);
+          const recurringActive =
+            !n.completedAt &&
+            Boolean(n.scheduleAt) &&
+            isRecurringFreq(n.recurFreq);
           const pinned = Boolean(n.pinnedAt);
           const occKey = item.occurrenceAt
             ? new Date(item.occurrenceAt).toISOString()
-            : "";
+            : item.seriesEnded
+              ? "series"
+              : "";
+          const menuKey = `${n.id}-${occKey}`;
           return (
             <div
-              key={`${n.id}-${occKey}`}
+              key={menuKey}
               className={`memo-feed-card${done ? " is-done" : ""}${pinned ? " is-pinned" : ""}`}
             >
               <div className="memo-feed-card-top">
@@ -235,7 +304,7 @@ export default function MemoPanel({
                 </button>
                 <div
                   className="memo-card-more-wrap"
-                  ref={menuId === n.id ? menuRef : null}
+                  ref={menuId === menuKey ? menuRef : null}
                 >
                   <button
                     type="button"
@@ -244,12 +313,12 @@ export default function MemoPanel({
                     title="更多"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setMenuId((id) => (id === n.id ? "" : n.id));
+                      setMenuId((id) => (id === menuKey ? "" : menuKey));
                     }}
                   >
                     ⋮
                   </button>
-                  {menuId === n.id ? (
+                  {menuId === menuKey ? (
                     <div className="memo-card-menu" role="menu">
                       {!done ? (
                         <button
@@ -264,13 +333,25 @@ export default function MemoPanel({
                           编辑
                         </button>
                       ) : null}
+                      {recurringActive ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            endSeries(n);
+                          }}
+                        >
+                          结束重复
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         role="menuitem"
                         disabled={busyId === n.id}
                         onClick={(e) => {
                           e.stopPropagation();
-                          askDelete(n);
+                          askDelete(n, item.occurrenceAt);
                         }}
                       >
                         删除
@@ -281,7 +362,13 @@ export default function MemoPanel({
               </div>
               <div className="memo-card-foot-row">
                 <span className="card-foot">
-                  {practiceFootTime(n, mode, formatWhen, item.occurrenceAt)}
+                  {practiceFootTime(
+                    n,
+                    mode,
+                    formatWhen,
+                    item.occurrenceAt,
+                    item,
+                  )}
                 </span>
                 <div className="memo-card-actions">
                   <button
@@ -304,7 +391,7 @@ export default function MemoPanel({
                     <input
                       type="checkbox"
                       checked={done}
-                      onChange={() => toggleDone(n, item.occurrenceAt)}
+                      onChange={() => toggleDone(item)}
                     />
                   </label>
                 </div>

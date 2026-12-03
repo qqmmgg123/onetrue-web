@@ -19,6 +19,7 @@ import { upsertArticleReadLocal } from "../lib/recent-reads";
 import { articleSharePath } from "../lib/site";
 import { useAuth } from "./AuthProvider";
 import { IconHeart, IconStar } from "./icons";
+import { pinyinRubyHtml } from "../lib/pinyin-ruby";
 import QuillBodyView from "./QuillBodyView";
 import ReadAloudButton from "./ReadAloudButton";
 import UserAvatar from "./UserAvatar";
@@ -48,6 +49,7 @@ export default function ArticleReader({
   const [replyTo, setReplyTo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
+  const [showPinyin, setShowPinyin] = useState(false);
   const inputRef = useRef(null);
   const commentRefs = useRef({});
 
@@ -177,7 +179,14 @@ export default function ArticleReader({
           <img src={mediaDisplayUrl(cover)} alt="" />
         </div>
       ) : null}
-      <h1 className="reader-title">{title}</h1>
+      {showPinyin ? (
+        <h1
+          className="reader-title reader-title-pinyin"
+          dangerouslySetInnerHTML={{ __html: pinyinRubyHtml(title) }}
+        />
+      ) : (
+        <h1 className="reader-title">{title}</h1>
+      )}
       {isChapter && chapterTotal > 0 ? (
         <div
           className="reader-chapter-nav"
@@ -237,6 +246,14 @@ export default function ArticleReader({
           </div>
         </button>
         <div style={{ flex: 1 }} />
+        <button
+          type="button"
+          className={`btn ghost${showPinyin ? " on" : ""}`}
+          aria-pressed={showPinyin}
+          onClick={() => setShowPinyin((v) => !v)}
+        >
+          {showPinyin ? "关注音" : "注音"}
+        </button>
         <ReadAloudButton
           title={title}
           body={article.body}
@@ -284,7 +301,11 @@ export default function ArticleReader({
       </div>
 
       <div className="reader-body">
-        <QuillBodyView body={article.body} format={article.format} />
+        <QuillBodyView
+          body={article.body}
+          format={article.format}
+          showPinyin={showPinyin}
+        />
       </div>
 
       {hasChapters ? (

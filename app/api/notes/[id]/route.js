@@ -93,6 +93,24 @@ export async function PATCH(request, { params }) {
         patch.completed_at = Number.isNaN(d.getTime()) ? null : d.toISOString();
       }
     }
+    if (
+      body.completedOccurrences !== undefined ||
+      body.completed_occurrences !== undefined
+    ) {
+      const raw = body.completedOccurrences ?? body.completed_occurrences;
+      if (raw == null) patch.completed_occurrences = [];
+      else if (Array.isArray(raw)) patch.completed_occurrences = raw;
+      else if (typeof raw === "string") {
+        try {
+          const d = JSON.parse(raw);
+          patch.completed_occurrences = Array.isArray(d) ? d : [];
+        } catch (_) {
+          patch.completed_occurrences = [];
+        }
+      } else {
+        patch.completed_occurrences = [];
+      }
+    }
 
     const nextKind =
       normalizeNoteKind(patch.kind || cur.kind, { fallbackThought: true }) ||

@@ -116,6 +116,7 @@ const NoteEditor = forwardRef(function NoteEditor(
     onDeleted,
     onAddChapter,
     onOpenChapter,
+    onForkToKind,
     toast,
     initialScheduleAt = null,
     initialRemindAt = null,
@@ -1012,7 +1013,14 @@ const NoteEditor = forwardRef(function NoteEditor(
           </div>
         ) : null}
 
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: 8,
+            flexWrap: "wrap",
+            alignItems: "center",
+          }}
+        >
           {kind === "insight" ? (
             <button
               className="btn ghost"
@@ -1057,6 +1065,51 @@ const NoteEditor = forwardRef(function NoteEditor(
               onClick={() => handleDelete()}
             >
               删除
+            </button>
+          ) : null}
+          <div style={{ flex: "1 1 auto", minWidth: 8 }} />
+          {!isChapter && kind !== "insight" ? (
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={busy || aiBusy || !onForkToKind}
+              onClick={() => {
+                const ops = quillRef.current?.getOps?.() ?? bodyOps;
+                const stored =
+                  ops != null
+                    ? bodyToStorage(ops)
+                    : String(bodySeed || "") || bodyToStorage([{ insert: "\n" }]);
+                onForkToKind?.({
+                  kind: "insight",
+                  title,
+                  body: stored,
+                  format: kStoredQuill,
+                });
+              }}
+            >
+              分享为感想
+            </button>
+          ) : null}
+          {!isChapter && kind !== "practice" ? (
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={busy || aiBusy || !onForkToKind}
+              onClick={() => {
+                const ops = quillRef.current?.getOps?.() ?? bodyOps;
+                const stored =
+                  ops != null
+                    ? bodyToStorage(ops)
+                    : String(bodySeed || "") || bodyToStorage([{ insert: "\n" }]);
+                onForkToKind?.({
+                  kind: "practice",
+                  title,
+                  body: stored,
+                  format: kStoredQuill,
+                });
+              }}
+            >
+              安排到践行
             </button>
           ) : null}
         </div>

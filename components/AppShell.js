@@ -18,7 +18,13 @@ import {
   updateNote,
 } from "../lib/api";
 import { ensureDefaultPractices } from "../lib/default-practices";
-import { displayTitle, excerpt, formatWhen, snippet } from "../lib/format";
+import {
+  displayTitle,
+  excerpt,
+  formatWhen,
+  snippet,
+  suggestNoteTitle,
+} from "../lib/format";
 import {
   listArticleReads,
   readsToArticle,
@@ -1230,7 +1236,7 @@ export default function AppShell({
               ref={composeGuardRef}
               key={
                 composeNote?.id ||
-                `new:${composeKind || "thought"}:${composeScheduleAt || ""}:${composeParentUuid || ""}`
+                `new:${composeKind || "thought"}:${composeScheduleAt || ""}:${composeParentUuid || ""}:${composeNote?.body ? "seed" : ""}`
               }
               note={composeNote}
               toast={showToast}
@@ -1238,6 +1244,35 @@ export default function AppShell({
               initialRemindAt={composeRemindAt}
               initialKind={composeKind}
               initialParentUuid={composeParentUuid}
+              onForkToKind={(draft) => {
+                const target = draft?.kind || "insight";
+                const body = draft?.body || "";
+                const format = draft?.format || "quill";
+                let title = String(draft?.title || "").trim();
+                // 感悟标题必填：念头常无标题时用正文首行预填
+                if (!title && target === "insight") {
+                  title = suggestNoteTitle({
+                    title: "",
+                    body,
+                    format,
+                    fallback: "感悟",
+                  });
+                }
+                const seed = {
+                  title,
+                  body,
+                  format,
+                  kind: target,
+                  coverUrl: "",
+                };
+                const extras = { kind: target };
+                if (target === "practice") {
+                  extras.scheduleAt = new Date(
+                    Date.now() + 60 * 60 * 1000,
+                  ).toISOString();
+                }
+                openCompose(seed, extras);
+              }}
               onAddChapter={(parent) => {
                 if (!parent?.id) {
                   showToast("请先保存感悟，再添加章节");

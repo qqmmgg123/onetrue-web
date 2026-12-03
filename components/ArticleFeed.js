@@ -54,7 +54,9 @@ export default function ArticleFeed({
                   className="cover-img"
                 />
               ) : null}
-              <span className="cover-city">{a.city || "醍醐"}</span>
+              {a.city ? (
+                <span className="cover-city">{a.city}</span>
+              ) : null}
               {onRemove ? (
                 <button
                   type="button"

@@ -1,13 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, excerpt, formatWhen } from "../lib/format";
 import { sortThoughtsForList } from "../lib/practice-list";
-import QuillBodyView from "./QuillBodyView";
 
 function thoughtExcerpt(n) {
   return excerpt(n.body || "", 180);
+}
+
+function IconDelete() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      aria-hidden
+      focusable="false"
+    >
+      <path
+        fill="currentColor"
+        d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
+      />
+    </svg>
+  );
 }
 
 export default function ThoughtPanel({
@@ -23,25 +39,13 @@ export default function ThoughtPanel({
   loadingMore = false,
   onLoadMore,
 }) {
-  const [detail, setDetail] = useState(null);
   const [busyId, setBusyId] = useState("");
   const [modalBusy, setModalBusy] = useState("");
   const [ordered, setOrdered] = useState(() => sortThoughtsForList(notes));
-  const [menuId, setMenuId] = useState("");
-  const menuRef = useRef(null);
 
   useEffect(() => {
     setOrdered(sortThoughtsForList(notes));
   }, [notes]);
-
-  useEffect(() => {
-    if (!menuId) return undefined;
-    const onDoc = (e) => {
-      if (!menuRef.current?.contains(e.target)) setMenuId("");
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [menuId]);
 
   const list = useMemo(() => ordered, [ordered]);
 
@@ -62,11 +66,9 @@ export default function ThoughtPanel({
     const title = displayTitle(n.title, n.body, "念头", n.format);
     if (!window.confirm(`确认删除「${title}」？`)) return;
     setBusyId(n.id);
-    setMenuId("");
     try {
       await withModalBusy("正在删除…", async () => {
         await deleteNote(n.id);
-        if (detail?.id === n.id) setDetail(null);
         toast?.("已删除");
       });
     } catch (e) {
@@ -105,10 +107,6 @@ export default function ThoughtPanel({
     );
   }
 
-  const detailNote = detail
-    ? list.find((x) => x.id === detail.id) || detail
-    : null;
-
   return (
     <div className="memo-grid-wrap">
       {modalBusy ? (
@@ -132,53 +130,25 @@ export default function ThoughtPanel({
                 <button
                   type="button"
                   className="memo-feed-card-main"
-                  onClick={() => setDetail(n)}
+                  onClick={() => onEdit?.(n)}
                 >
                   <div className="card-title">{title}</div>
                   <div className="card-excerpt">{thoughtExcerpt(n)}</div>
                 </button>
-                <div
-                  className="memo-card-more-wrap"
-                  ref={menuId === n.id ? menuRef : null}
-                >
+                <div className="memo-card-more-wrap">
                   <button
                     type="button"
                     className="memo-card-more"
-                    aria-label="更多"
-                    title="更多"
+                    aria-label="删除"
+                    title="删除"
+                    disabled={busyId === n.id}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setMenuId((id) => (id === n.id ? "" : n.id));
+                      confirmDelete(n);
                     }}
                   >
-                    ⋮
+                    <IconDelete />
                   </button>
-                  {menuId === n.id ? (
-                    <div className="memo-card-menu" role="menu">
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMenuId("");
-                          onEdit?.(n);
-                        }}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={busyId === n.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          confirmDelete(n);
-                        }}
-                      >
-                        删除
-                      </button>
-                    </div>
-                  ) : null}
                 </div>
               </div>
               <div className="memo-card-foot-row">
@@ -224,69 +194,6 @@ export default function ThoughtPanel({
         >
           点击加载更多
         </button>
-      ) : null}
-
-      {detailNote ? (
-        <div
-          className="memo-modal-backdrop"
-          role="presentation"
-          onClick={() => setDetail(null)}
-        >
-          <div
-            className="memo-modal"
-            role="dialog"
-            aria-modal="true"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="memo-modal-bar">
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => setDetail(null)}
-              >
-                关闭
-              </button>
-              <div style={{ flex: 1 }} />
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  setDetail(null);
-                  onEdit?.(detailNote);
-                }}
-              >
-                编辑
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={busyId === detailNote.id}
-                onClick={() => confirmDelete(detailNote)}
-              >
-                删除
-              </button>
-            </div>
-            <h2 className="memo-modal-title">
-              {String(detailNote.title || "").trim() ||
-                displayTitle(
-                  detailNote.title,
-                  detailNote.body,
-                  "念头",
-                  detailNote.format,
-                )}
-            </h2>
-            <div className="memo-modal-meta">
-              添加时间{" "}
-              {formatWhen(detailNote.createdAt || detailNote.updatedAt)}
-            </div>
-            <div className="memo-modal-body">
-              <QuillBodyView
-                body={detailNote.body}
-                format={detailNote.format}
-              />
-            </div>
-          </div>
-        </div>
       ) : null}
     </div>
   );
