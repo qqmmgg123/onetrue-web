@@ -112,7 +112,7 @@ export async function PATCH(request, { params }) {
       }
     }
 
-    const nextKind =
+    let nextKind =
       normalizeNoteKind(patch.kind || cur.kind, { fallbackThought: true }) ||
       "thought";
     patch.kind = nextKind;
@@ -193,8 +193,15 @@ export async function PATCH(request, { params }) {
           ).toISOString();
         }
       } else {
+        // 清空排期的践行 → 念头
+        nextKind = "thought";
+        patch.kind = "thought";
         patch.schedule_at = null;
         patch.remind_at = null;
+        Object.assign(
+          patch,
+          recurFieldsFromBody({}, { kind: "thought" }),
+        );
       }
     } else {
       patch.schedule_at = null;

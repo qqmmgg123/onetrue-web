@@ -68,7 +68,6 @@ const NAV = [
 const NOW_TABS = [
   { id: "today", label: "今日" },
   { id: "expired", label: "已过期" },
-  { id: "unscheduled", label: "未排期" },
   { id: "completed", label: "已办结" },
   { id: "calendar", label: "日历" },
 ];
@@ -527,7 +526,7 @@ export default function AppShell({
       clearCompose();
       setMode("feed");
       setNav("now");
-      setNowTab(note?.scheduleAt ? "calendar" : "unscheduled");
+      setNowTab(note?.scheduleAt ? "calendar" : "today");
       return;
     }
     if (note?.kind === "insight") {
@@ -1316,7 +1315,7 @@ export default function AppShell({
                 clearCompose();
                 if (note?.kind === "practice") {
                   setNav("now");
-                  setNowTab(note?.scheduleAt ? "calendar" : "unscheduled");
+                  setNowTab(note?.scheduleAt ? "calendar" : "today");
                 } else if (note?.kind === "insight") {
                   setNav("explore");
                   setExploreTab("mine");

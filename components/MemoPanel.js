@@ -17,7 +17,6 @@ import {
 import {
   PRACTICE_LIST_COMPLETED,
   PRACTICE_LIST_TODAY,
-  PRACTICE_LIST_UNSCHEDULED,
   practiceEmptyHint,
   practiceFootTime,
   practiceListItems,
@@ -31,7 +30,7 @@ function memoExcerpt(n) {
 
 export default function MemoPanel({
   notes = [],
-  mode = PRACTICE_LIST_UNSCHEDULED,
+  mode = PRACTICE_LIST_TODAY,
   loading = false,
   isLoggedIn,
   onNeedLogin,

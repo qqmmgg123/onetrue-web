@@ -92,16 +92,10 @@ export async function POST(request) {
     return NextResponse.json({ error: "无效 JSON" }, { status: 400 });
   }
 
-  const kind =
+  let kind =
     normalizeNoteKind(body.kind, { fallbackThought: true }) || "thought";
   const text = String(body.body || "");
   const format = String(body.format || "quill");
-  const title = resolveNoteTitleForSave({
-    kind,
-    title: body.title,
-    body: text,
-    format,
-  });
   const listingStatus =
     body.listingStatus === "listed" || body.list === true ? "listed" : "draft";
   const city = String(body.city || "").trim();
@@ -111,6 +105,17 @@ export async function POST(request) {
     ? new Date(body.scheduleAt).toISOString()
     : null;
   let remindAt = body.remindAt ? new Date(body.remindAt).toISOString() : null;
+
+  // 践行必须排期；无 scheduleAt 的「践行」降为念头（进念池）。
+  if (kind === "practice" && !scheduleAt) {
+    kind = "thought";
+  }
+  const title = resolveNoteTitleForSave({
+    kind,
+    title: body.title,
+    body: text,
+    format,
+  });
 
   if (!text.trim() && !title) {
     return NextResponse.json({ error: "请填写标题或正文" }, { status: 400 });
@@ -128,9 +133,6 @@ export async function POST(request) {
         new Date(scheduleAt).getTime() - recur.remind_offset_min * 60000;
       remindAt = new Date(ms).toISOString();
     }
-  } else if (kind !== "practice") {
-    scheduleAt = null;
-    remindAt = null;
   } else {
     scheduleAt = null;
     remindAt = null;

@@ -182,14 +182,18 @@ const NoteEditor = forwardRef(function NoteEditor(
     micRef.current?.stopIfActive?.();
   }
 
+  // 践行一律排期；不再提供「不排期」开关。
   const [scheduleEnabled, setScheduleEnabled] = useState(() =>
-    Boolean(note?.scheduleAt || initialScheduleAt),
+    defaultKind === "practice" ||
+      Boolean(note?.scheduleAt || initialScheduleAt),
   );
   const [scheduleLocal, setScheduleLocal] = useState(() =>
     toDatetimeLocalValue(
       note?.scheduleAt ||
         initialScheduleAt ||
-        (scheduleEnabled ? new Date() : null),
+        (defaultKind === "practice" || note?.kind === "practice"
+          ? new Date(Date.now() + 5 * 60 * 1000)
+          : null),
     ),
   );
   const [remindOffsetMin, setRemindOffsetMin] = useState(() =>
@@ -304,11 +308,11 @@ const NoteEditor = forwardRef(function NoteEditor(
       kind,
       title,
       schedule_at:
-        kind === "practice" && scheduleEnabled && scheduleLocal
+        kind === "practice" && scheduleLocal
           ? fromDatetimeLocalValue(scheduleLocal)?.toISOString() || null
           : null,
       remind_at: (() => {
-        if (kind !== "practice" || !scheduleEnabled) return null;
+        if (kind !== "practice") return null;
         const sched = fromDatetimeLocalValue(scheduleLocal);
         const r = remindAtFromOffset(sched, remindOffsetMin);
         return r ? r.toISOString() : null;
@@ -436,12 +440,16 @@ const NoteEditor = forwardRef(function NoteEditor(
             const k = normalizeNoteKind(raw);
             if (k) {
               setKind(k);
-              if (k === "practice" && initialScheduleAt) {
+              if (k === "practice") {
                 setScheduleEnabled(true);
                 if (!scheduleLocal) {
-                  setScheduleLocal(toDatetimeLocalValue(initialScheduleAt));
+                  setScheduleLocal(
+                    toDatetimeLocalValue(
+                      initialScheduleAt || new Date(Date.now() + 5 * 60 * 1000),
+                    ),
+                  );
                 }
-              } else if (k !== "practice") {
+              } else {
                 setScheduleEnabled(false);
               }
             } else {
@@ -452,14 +460,21 @@ const NoteEditor = forwardRef(function NoteEditor(
           if (args.city != null) setCity(String(args.city).trim());
           if (args.schedule_at != null) {
             const raw = String(args.schedule_at || "").trim();
-            if (!raw) setScheduleLocal("");
-            else setScheduleLocal(toDatetimeLocalValue(args.schedule_at));
+            const asPractice =
+              normalizeNoteKind(args.kind || kind) === "practice";
+            if (!raw) {
+              if (asPractice) {
+                setScheduleLocal(
+                  toDatetimeLocalValue(new Date(Date.now() + 5 * 60 * 1000)),
+                );
+              } else setScheduleLocal("");
+            } else setScheduleLocal(toDatetimeLocalValue(args.schedule_at));
           }
           if (args.remind_at != null) {
             const raw = String(args.remind_at || "").trim();
             const asPractice =
               normalizeNoteKind(args.kind || kind) === "practice";
-            if (asPractice && scheduleEnabled) {
+            if (asPractice) {
               if (!raw) {
                 setRemindOffsetMin(-1);
               } else {
@@ -609,51 +624,38 @@ const NoteEditor = forwardRef(function NoteEditor(
       if (isChapter) {
         payload.parentUuid = parentUuid;
       }
-      if (!editing && kind === "practice" && !scheduleEnabled) {
-        payload.sortOrder = -Math.floor(Date.now() / 1000);
-      }
-
-      if (kind === "practice" && scheduleEnabled) {
+      if (kind === "practice") {
         const scheduleAt =
           fromDatetimeLocalValue(scheduleLocal) ||
-          (initialScheduleAt ? new Date(initialScheduleAt) : null);
-        if (scheduleAt) {
-          payload.scheduleAt = scheduleAt.toISOString();
-          payload.remindOffsetMin = remindOffsetMin;
-          const freq = normalizeRecurFreq(recurFreq);
-          payload.recurFreq = freq === kRecurOnce ? "" : freq;
-          payload.recurByday =
-            freq === kRecurWeekly
-              ? recurByday || weekdayToByDay(scheduleAt)
-              : null;
-          if (freq !== kRecurOnce && recurEndMode === "until" && recurUntilLocal) {
-            payload.recurUntil = new Date(
-              `${recurUntilLocal}T23:59:00`,
-            ).toISOString();
-            payload.recurCount = null;
-          } else if (freq !== kRecurOnce && recurEndMode === "count") {
-            const c = parseInt(recurCount, 10);
-            payload.recurCount = Number.isFinite(c) && c > 0 ? c : 10;
-            payload.recurUntil = null;
-          } else {
-            payload.recurUntil = null;
-            payload.recurCount = null;
-          }
-          const remind = remindAtFromOffset(scheduleAt, remindOffsetMin);
-          payload.remindAt = remind ? remind.toISOString() : null;
-        } else {
-          payload.scheduleAt = null;
-          payload.remindAt = null;
+          (initialScheduleAt ? new Date(initialScheduleAt) : null) ||
+          new Date(Date.now() + 5 * 60 * 1000);
+        if (!scheduleAt) {
+          toast?.("践行必须排期，请设置日程时间");
+          throw new Error("践行必须排期");
         }
-      } else if (kind === "practice") {
-        payload.scheduleAt = null;
-        payload.remindAt = null;
-        payload.noRemind = true;
-        payload.recurFreq = "";
-        payload.recurByday = null;
-        payload.recurUntil = null;
-        payload.recurCount = null;
-        payload.remindOffsetMin = 0;
+        payload.scheduleAt = scheduleAt.toISOString();
+        payload.remindOffsetMin = remindOffsetMin;
+        const freq = normalizeRecurFreq(recurFreq);
+        payload.recurFreq = freq === kRecurOnce ? "" : freq;
+        payload.recurByday =
+          freq === kRecurWeekly
+            ? recurByday || weekdayToByDay(scheduleAt)
+            : null;
+        if (freq !== kRecurOnce && recurEndMode === "until" && recurUntilLocal) {
+          payload.recurUntil = new Date(
+            `${recurUntilLocal}T23:59:00`,
+          ).toISOString();
+          payload.recurCount = null;
+        } else if (freq !== kRecurOnce && recurEndMode === "count") {
+          const c = parseInt(recurCount, 10);
+          payload.recurCount = Number.isFinite(c) && c > 0 ? c : 10;
+          payload.recurUntil = null;
+        } else {
+          payload.recurUntil = null;
+          payload.recurCount = null;
+        }
+        const remind = remindAtFromOffset(scheduleAt, remindOffsetMin);
+        payload.remindAt = remind ? remind.toISOString() : null;
       } else {
         payload.scheduleAt = null;
         payload.remindAt = null;
@@ -862,33 +864,6 @@ const NoteEditor = forwardRef(function NoteEditor(
 
         {kind === "practice" ? (
           <div
-            className="field"
-            style={
-              editorLocked
-                ? { opacity: 0.55, pointerEvents: "none" }
-                : undefined
-            }
-          >
-            <label>
-              <input
-                type="checkbox"
-                checked={scheduleEnabled}
-                disabled={editorLocked || lockedFromCal}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  setScheduleEnabled(on);
-                  if (on && !scheduleLocal) {
-                    setScheduleLocal(toDatetimeLocalValue(new Date()));
-                  }
-                }}
-              />{" "}
-              排期到日历
-            </label>
-          </div>
-        ) : null}
-
-        {kind === "practice" && scheduleEnabled ? (
-          <div
             className="schedule-opts"
             style={
               editorLocked
@@ -896,6 +871,9 @@ const NoteEditor = forwardRef(function NoteEditor(
                 : undefined
             }
           >
+            <p className="hint" style={{ margin: "0 0 8px" }}>
+              践行须排期到日历
+            </p>
             <div className="field">
               <label>日程时间</label>
               <input
