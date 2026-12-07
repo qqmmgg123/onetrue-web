@@ -11,9 +11,15 @@ const ALLOW_HOST_SUFFIXES = [
   ".qbox.me",
 ];
 
+const ALLOW_HOST_EXACT = new Set([
+  "storage.tihu.life",
+  "storage.otrue.top", // 过渡期旧链
+]);
+
 function hostAllowed(hostname) {
   const h = String(hostname || "").toLowerCase();
   if (!h) return false;
+  if (ALLOW_HOST_EXACT.has(h)) return true;
   const base = (process.env.QINIU_PUBLIC_BASE || "").trim();
   try {
     if (base) {

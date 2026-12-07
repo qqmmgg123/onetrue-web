@@ -56,7 +56,7 @@ export default function DownloadAppPage({
   }, [pageUrl]);
 
   useEffect(() => {
-    const urls = [manifestUrl, "http://storage.otrue.top/app/version.json"].filter(
+    const urls = [manifestUrl, "https://storage.tihu.life/app/version.json"].filter(
       (u, i, arr) => u && arr.indexOf(u) === i,
     );
     if (!urls.length) return undefined;
