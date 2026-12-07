@@ -1208,6 +1208,16 @@ export default function AppShell({
             ) : null}
           </div>
         </div>
+        <div className="side-footer">
+          <a
+            className="side-beian"
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            赣ICP备2026014289号-2
+          </a>
+        </div>
       </aside>
 
       <main className="main">
