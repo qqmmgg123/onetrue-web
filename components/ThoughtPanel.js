@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, excerpt, formatWhen } from "../lib/format";
 import { sortThoughtsForList } from "../lib/practice-list";
@@ -42,12 +42,34 @@ export default function ThoughtPanel({
   const [busyId, setBusyId] = useState("");
   const [modalBusy, setModalBusy] = useState("");
   const [ordered, setOrdered] = useState(() => sortThoughtsForList(notes));
+  const sentinelRef = useRef(null);
 
   useEffect(() => {
     setOrdered(sortThoughtsForList(notes));
   }, [notes]);
 
   const list = useMemo(() => ordered, [ordered]);
+
+  // 滚动触底加载（监听 .middle-body 滚动容器）
+  useEffect(() => {
+    if (!hasMore || loadingMore || !onLoadMore) return undefined;
+    const node = sentinelRef.current;
+    if (!node) return undefined;
+    const root =
+      typeof node.closest === "function"
+        ? node.closest(".middle-body")
+        : null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          onLoadMore();
+        }
+      },
+      { root: root || null, rootMargin: "120px", threshold: 0 },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [hasMore, loadingMore, onLoadMore, list.length]);
 
   async function withModalBusy(message, fn) {
     setModalBusy(message);
@@ -180,20 +202,15 @@ export default function ThoughtPanel({
       {loadingMore ? (
         <div className="middle-load-more">加载更多…</div>
       ) : null}
-      {!loadingMore && hasMore && list.length > 0 ? (
-        <button
-          type="button"
+      {hasMore ? (
+        <div
+          ref={sentinelRef}
           className="middle-load-more"
-          style={{
-            width: "100%",
-            border: 0,
-            background: "transparent",
-            marginTop: 8,
-          }}
-          onClick={() => onLoadMore?.()}
-        >
-          点击加载更多
-        </button>
+          aria-hidden
+          style={{ height: 1, padding: 0, margin: 0, opacity: 0 }}
+        />
+      ) : list.length > 0 ? (
+        <div className="middle-load-more">没有更多了</div>
       ) : null}
     </div>
   );

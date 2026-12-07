@@ -106,13 +106,16 @@ export default function AppShell({
   const [mineArticles, setMineArticles] = useState([]);
   const [followArticles, setFollowArticles] = useState([]);
   const [favorites, setFavorites] = useState([]);
+  // 当下：践行；念池：念头（分开拉取，避免全 kind 分页把念头挤没）
   const [notes, setNotes] = useState([]);
-  const [notesHasMore, setNotesHasMore] = useState(false);
   const [notesLoading, setNotesLoading] = useState(false);
-  const [notesLoadingMore, setNotesLoadingMore] = useState(false);
-  const notesOffsetRef = useRef(0);
-  const notesBusyRef = useRef(false);
-  const notesHasMoreRef = useRef(false);
+  const [thoughtNotes, setThoughtNotes] = useState([]);
+  const [thoughtsHasMore, setThoughtsHasMore] = useState(false);
+  const [thoughtsLoading, setThoughtsLoading] = useState(false);
+  const [thoughtsLoadingMore, setThoughtsLoadingMore] = useState(false);
+  const thoughtsOffsetRef = useRef(0);
+  const thoughtsBusyRef = useRef(false);
+  const thoughtsHasMoreRef = useRef(false);
   const [hubLoading, setHubLoading] = useState(false);
   const [exploreLoading, setExploreLoading] = useState(false);
   const [notices, setNotices] = useState([]);
@@ -239,62 +242,88 @@ export default function AppShell({
     await loadProfilesFor(list);
   }, [isLoggedIn, loadProfilesFor]);
 
-  const loadNotesPage = useCallback(async ({ reset = false } = {}) => {
+  const loadPracticeNotes = useCallback(async () => {
     if (!isLoggedIn) {
       setNotes([]);
-      setNotesHasMore(false);
-      notesHasMoreRef.current = false;
-      notesOffsetRef.current = 0;
       return;
     }
-    if (notesBusyRef.current) return;
-    if (!reset && !notesHasMoreRef.current) return;
-    notesBusyRef.current = true;
-    if (reset) setNotesLoading(true);
-    else setNotesLoadingMore(true);
+    setNotesLoading(true);
     try {
-      const offset = reset ? 0 : notesOffsetRef.current;
-      const page = await fetchMyNotes({ limit: 40, offset });
-      const batch = page?.notes || (Array.isArray(page) ? page : []);
-      const hasMore =
-        page && typeof page === "object" && !Array.isArray(page)
-          ? Boolean(page.hasMore)
-          : batch.length >= 40;
-      setNotes((prev) => {
-        if (reset) return batch;
-        const seen = new Set(prev.map((n) => n.id));
-        return [...prev, ...batch.filter((n) => n?.id && !seen.has(n.id))];
+      const page = await fetchMyNotes({
+        kind: "practice",
+        limit: 100,
+        offset: 0,
       });
-      notesOffsetRef.current = offset + batch.length;
-      notesHasMoreRef.current = hasMore;
-      setNotesHasMore(hasMore);
-      if (reset && user?.id) {
+      let batch = page?.notes || (Array.isArray(page) ? page : []);
+      if (user?.id) {
         const seeded = await ensureDefaultPractices(
           batch,
           user.id,
           createNote,
         );
         if (seeded) {
-          const again = await fetchMyNotes({ limit: 40, offset: 0 });
-          const next = again?.notes || (Array.isArray(again) ? again : []);
-          setNotes(next);
-          notesOffsetRef.current = next.length;
+          const again = await fetchMyNotes({
+            kind: "practice",
+            limit: 100,
+            offset: 0,
+          });
+          batch = again?.notes || (Array.isArray(again) ? again : []);
         }
       }
+      setNotes(batch);
     } finally {
-      notesBusyRef.current = false;
       setNotesLoading(false);
-      setNotesLoadingMore(false);
     }
   }, [isLoggedIn, user?.id]);
+
+  const loadThoughtsPage = useCallback(async ({ reset = false } = {}) => {
+    if (!isLoggedIn) {
+      setThoughtNotes([]);
+      setThoughtsHasMore(false);
+      thoughtsHasMoreRef.current = false;
+      thoughtsOffsetRef.current = 0;
+      return;
+    }
+    if (thoughtsBusyRef.current) return;
+    if (!reset && !thoughtsHasMoreRef.current) return;
+    thoughtsBusyRef.current = true;
+    if (reset) setThoughtsLoading(true);
+    else setThoughtsLoadingMore(true);
+    try {
+      const offset = reset ? 0 : thoughtsOffsetRef.current;
+      const page = await fetchMyNotes({
+        kind: "thought",
+        limit: 40,
+        offset,
+      });
+      const batch = page?.notes || (Array.isArray(page) ? page : []);
+      const hasMore =
+        page && typeof page === "object" && !Array.isArray(page)
+          ? Boolean(page.hasMore)
+          : batch.length >= 40;
+      setThoughtNotes((prev) => {
+        if (reset) return batch;
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...batch.filter((n) => n?.id && !seen.has(n.id))];
+      });
+      thoughtsOffsetRef.current = offset + batch.length;
+      thoughtsHasMoreRef.current = hasMore;
+      setThoughtsHasMore(hasMore);
+    } finally {
+      thoughtsBusyRef.current = false;
+      setThoughtsLoading(false);
+      setThoughtsLoadingMore(false);
+    }
+  }, [isLoggedIn]);
 
   const refreshHub = useCallback(async () => {
     if (!isLoggedIn) {
       setFavorites([]);
       setNotes([]);
+      setThoughtNotes([]);
       setNotices([]);
-      setNotesHasMore(false);
-      notesOffsetRef.current = 0;
+      setThoughtsHasMore(false);
+      thoughtsOffsetRef.current = 0;
       setHubLoading(false);
       return;
     }
@@ -307,11 +336,14 @@ export default function AppShell({
       setFavorites(fav);
       setNotices(nts);
       await loadProfilesFor(fav);
-      await loadNotesPage({ reset: true });
+      await Promise.all([
+        loadPracticeNotes(),
+        loadThoughtsPage({ reset: true }),
+      ]);
     } finally {
       setHubLoading(false);
     }
-  }, [isLoggedIn, loadProfilesFor, loadNotesPage]);
+  }, [isLoggedIn, loadProfilesFor, loadPracticeNotes, loadThoughtsPage]);
 
   useEffect(() => {
     let alive = true;
@@ -1418,8 +1450,8 @@ export default function AppShell({
             </div>
           ) : nav === "notes" ? (
             <ThoughtPanel
-              notes={notes}
-              loading={authLoading || hubLoading || notesLoading}
+              notes={thoughtNotes}
+              loading={authLoading || hubLoading || thoughtsLoading}
               isLoggedIn={isLoggedIn}
               onNeedLogin={needLogin}
               onCompose={() => openCompose(null, { kind: "thought" })}
@@ -1428,9 +1460,9 @@ export default function AppShell({
                 await refreshHub();
               }}
               toast={showToast}
-              hasMore={notesHasMore}
-              loadingMore={notesLoadingMore}
-              onLoadMore={() => loadNotesPage({ reset: false })}
+              hasMore={thoughtsHasMore}
+              loadingMore={thoughtsLoadingMore}
+              onLoadMore={() => loadThoughtsPage({ reset: false })}
             />
           ) : nav === "now" ? (
             !isLoggedIn ? (
