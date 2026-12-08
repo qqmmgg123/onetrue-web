@@ -1200,39 +1200,44 @@ export default function AppShell({
                     });
                   }}
                 />
-                <HubRow
-                  title="投诉举报"
-                  summary=""
-                  action=""
-                  active={otherTab === "report" && mode === "feed"}
-                  onClick={() => {
-                    leaveComposeThen(() => {
-                      setOtherTab("report");
-                      setMode("feed");
-                      setNav("other");
-                      setSideOpen(false);
-                    });
-                  }}
-                />
-                <HubRow
-                  title="关于我们"
-                  summary=""
-                  action=""
-                  active={otherTab === "about" && mode === "feed"}
-                  onClick={() => {
-                    leaveComposeThen(() => {
-                      setOtherTab("about");
-                      setMode("feed");
-                      setNav("other");
-                      setSideOpen(false);
-                    });
-                  }}
-                />
               </>
             ) : null}
           </div>
         </div>
         <div className="side-footer">
+          <div className="side-legal-links">
+            <a href="/legal/privacy">隐私政策</a>
+            <a href="/legal/terms">用户协议</a>
+            <button
+              type="button"
+              className="side-legal-link"
+              onClick={() => {
+                leaveComposeThen(() => {
+                  setOtherTab("report");
+                  setMode("feed");
+                  setNav("other");
+                  setSideOpen(false);
+                });
+              }}
+            >
+              投诉举报
+            </button>
+            <button
+              type="button"
+              className="side-legal-link"
+              onClick={() => {
+                leaveComposeThen(() => {
+                  setOtherTab("about");
+                  setMode("feed");
+                  setNav("other");
+                  setSideOpen(false);
+                });
+              }}
+            >
+              关于我们
+            </button>
+            <a href="/download">下载 App</a>
+          </div>
           <a
             className="side-beian"
             href="https://beian.miit.gov.cn/"
