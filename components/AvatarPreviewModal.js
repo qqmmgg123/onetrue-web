@@ -1,5 +1,6 @@
 "use client";
 
+import { mediaDisplayUrl } from "../lib/media-url";
 import UserAvatar from "./UserAvatar";
 
 /** 头像全图预览；本人可「更换头像」。 */
@@ -14,7 +15,7 @@ export default function AvatarPreviewModal({
   const label =
     (profile?.displayName || profile?.nickname || name || "用户").trim() ||
     "用户";
-  const src = String(profile?.avatarUrl || "").trim();
+  const src = mediaDisplayUrl(profile?.avatarUrl || "");
 
   return (
     <div
