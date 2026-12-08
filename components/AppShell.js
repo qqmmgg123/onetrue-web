@@ -58,7 +58,7 @@ import ThoughtPanel from "./ThoughtPanel";
 import UserAvatar from "./UserAvatar";
 
 /** 备案审核期间隐藏「觉照 / 记持」；过审后改回 false 即可。 */
-const HIDE_FOR_ICP_REVIEW = true;
+const HIDE_FOR_ICP_REVIEW = false;
 
 const NAV_ALL = [
   { id: "now", label: "当下", Icon: IconCalendar },
@@ -796,6 +796,7 @@ export default function AppShell({
     if (mode === "auth") return "登录";
     if (mode === "settings") return "账号设置";
     if (nav === "other" && otherTab === "support") return "联系反馈";
+    if (nav === "other" && otherTab === "report") return "投诉举报";
     if (nav === "other" && otherTab === "about") return "关于我们";
     if (mode === "reader" && selected)
       return displayTitle(selected.title, selected.body);
@@ -1200,6 +1201,20 @@ export default function AppShell({
                   }}
                 />
                 <HubRow
+                  title="投诉举报"
+                  summary=""
+                  action=""
+                  active={otherTab === "report" && mode === "feed"}
+                  onClick={() => {
+                    leaveComposeThen(() => {
+                      setOtherTab("report");
+                      setMode("feed");
+                      setNav("other");
+                      setSideOpen(false);
+                    });
+                  }}
+                />
+                <HubRow
                   title="关于我们"
                   summary=""
                   action=""
@@ -1384,8 +1399,13 @@ export default function AppShell({
                 // 登录默认落到笔记（wasGuest sync）
               }}
             />
-          ) : nav === "other" && otherTab === "support" && mode === "feed" ? (
-            <SupportPanel toast={showToast} />
+          ) : nav === "other" &&
+            (otherTab === "support" || otherTab === "report") &&
+            mode === "feed" ? (
+            <SupportPanel
+              toast={showToast}
+              initialView={otherTab === "report" ? "report" : "home"}
+            />
           ) : nav === "other" && otherTab === "about" && mode === "feed" ? (
             <AboutPanel />
           ) : mode === "settings" ? (
@@ -1435,6 +1455,14 @@ export default function AppShell({
                 await refreshHub().catch(() => {});
                 await refreshExplore().catch(() => {});
                 await refreshMine().catch(() => {});
+              }}
+              onReport={() => {
+                leaveComposeThen(() => {
+                  setOtherTab("report");
+                  setMode("feed");
+                  setNav("other");
+                  setSideOpen(false);
+                });
               }}
               toast={showToast}
             />

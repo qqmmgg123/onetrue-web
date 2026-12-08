@@ -241,6 +241,48 @@ button {
   margin: 0;
 }
 
+.legal-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+.legal-page-nav {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.legal-page-nav a {
+  color: var(--muted);
+}
+
+.legal-doc h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+
+.legal-section {
+  margin-top: 18px;
+}
+
+.legal-section h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.legal-section p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #333;
+}
+
+.note-ai-disclaimer {
+  margin: 0;
+  padding: 6px 12px 0;
+  font-size: 11px;
+}
+
 /* ?? Unified sidebar (L1 + L2) ?? */
 .side {
   width: var(--side-width);

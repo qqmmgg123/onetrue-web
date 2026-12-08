@@ -35,6 +35,7 @@ export default function ArticleReader({
   onEdit,
   onDeleted,
   onReadRecorded,
+  onReport,
   toast,
 }) {
   const { user, isLoggedIn } = useAuth();
@@ -444,6 +445,18 @@ export default function ArticleReader({
         >
           分享链接
         </button>
+        {!isMine && onReport ? (
+          <button
+            className="btn ghost"
+            type="button"
+            onClick={() => {
+              const url = `${window.location.origin}${articleSharePath(article.id)}`;
+              onReport(url);
+            }}
+          >
+            举报
+          </button>
+        ) : null}
       </div>
 
       <div className="comments">
