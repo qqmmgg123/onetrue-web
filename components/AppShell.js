@@ -57,13 +57,20 @@ import SupportPanel from "./SupportPanel";
 import ThoughtPanel from "./ThoughtPanel";
 import UserAvatar from "./UserAvatar";
 
-const NAV = [
+/** 备案审核期间隐藏「觉照 / 记持」；过审后改回 false 即可。 */
+const HIDE_FOR_ICP_REVIEW = true;
+
+const NAV_ALL = [
   { id: "now", label: "当下", Icon: IconCalendar },
   { id: "explore", label: "觉照", Icon: IconBook },
   { id: "create", label: "记持", Icon: IconPlus, create: true },
   { id: "notes", label: "念池", Icon: IconNotes },
   { id: "other", label: "其他", Icon: IconMore },
 ];
+
+const NAV = HIDE_FOR_ICP_REVIEW
+  ? NAV_ALL.filter((n) => n.id !== "explore" && n.id !== "create")
+  : NAV_ALL;
 
 const NOW_TABS = [
   { id: "today", label: "今日" },
@@ -97,7 +104,9 @@ export default function AppShell({
     profile,
     authExpiredTick,
   } = useAuth();
-  const [nav, setNav] = useState("explore");
+  const [nav, setNav] = useState(
+    HIDE_FOR_ICP_REVIEW ? "now" : "explore",
+  );
   const [nowTab, setNowTab] = useState("today");
   const [exploreTab, setExploreTab] = useState("market");
   const [otherTab, setOtherTab] = useState("settings");
