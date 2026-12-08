@@ -777,6 +777,53 @@ button.hub-row {
   font-weight: 600;
 }
 
+.compose-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 0;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.compose-crumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.compose-crumb {
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compose-crumb:hover {
+  color: var(--ink);
+}
+
+.compose-crumb.current {
+  color: var(--ink);
+  font-weight: 500;
+  cursor: default;
+  max-width: 14em;
+}
+
+.compose-crumb-sep {
+  margin: 0 6px;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
 .main-body {
   flex: 1;
   overflow: auto;
@@ -2223,6 +2270,44 @@ button.hub-row {
   margin-right: 8px;
 }
 
+.almanac-ops {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--fg, #1a1a1a);
+  white-space: pre-wrap;
+}
+
+.almanac-admin {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.almanac-admin > .btn.ghost {
+  align-self: flex-end;
+}
+
+.almanac-ops-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+  min-height: 96px;
+}
+
+.almanac-admin-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .memo-card-foot-row {
   display: flex;
   align-items: center;
@@ -2452,10 +2537,14 @@ button.hub-row {
 }
 
 .quill-host .ql-toolbar.ql-snow {
+  position: sticky;
+  top: 0;
+  z-index: 6;
   border: none;
   border-bottom: 1px solid var(--line);
   padding: 6px 8px;
   font-family: var(--font);
+  background: #fff;
 }
 
 .quill-host .ql-container.ql-snow {

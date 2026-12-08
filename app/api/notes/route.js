@@ -189,6 +189,11 @@ export async function POST(request) {
       ? String(body.coverUrl ?? body.cover_url ?? "").trim()
       : "";
 
+  const sourceRaw = body.sourceNoteUuids ?? body.source_note_uuids;
+  const sourceNoteUuids = Array.isArray(sourceRaw)
+    ? sourceRaw.map((x) => String(x)).filter(Boolean)
+    : [];
+
   const row = {
     id,
     owner_id: user.id,
@@ -206,6 +211,7 @@ export async function POST(request) {
     schedule_at: scheduleAt,
     remind_at: remindAt,
     sort_order: sortOrder,
+    source_note_uuids: sourceNoteUuids,
     ...recur,
     deleted_at: null,
   };

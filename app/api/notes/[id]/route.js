@@ -143,6 +143,18 @@ export async function PATCH(request, { params }) {
         ? new Date(body.remindAt).toISOString()
         : null;
     }
+    if (
+      body.sourceNoteUuids !== undefined ||
+      body.source_note_uuids !== undefined
+    ) {
+      const raw = body.sourceNoteUuids ?? body.source_note_uuids;
+      if (raw == null) patch.source_note_uuids = [];
+      else if (Array.isArray(raw)) {
+        patch.source_note_uuids = raw.map((x) => String(x)).filter(Boolean);
+      } else {
+        patch.source_note_uuids = [];
+      }
+    }
 
     const recurTouched =
       body.recurFreq != null ||

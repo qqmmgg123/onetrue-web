@@ -145,6 +145,8 @@ export default function AppShell({
   const [composeKind, setComposeKind] = useState(null);
   const [composeParentUuid, setComposeParentUuid] = useState(null);
   const [composeNote, setComposeNote] = useState(null);
+  /** 编辑页来源栈：返回/保存后回到入口（阅读器 / 上一篇编辑 / 列表等） */
+  const [composeStack, setComposeStack] = useState([]);
   const [recentReads, setRecentReads] = useState([]);
   const [highlightCommentId, setHighlightCommentId] = useState("");
   const [narrow, setNarrow] = useState(false);
@@ -265,11 +267,10 @@ export default function AppShell({
       });
       let batch = page?.notes || (Array.isArray(page) ? page : []);
       if (user?.id) {
-        const seeded = await ensureDefaultPractices(
-          batch,
-          user.id,
+        const seeded = await ensureDefaultPractices(batch, user.id, {
           createNote,
-        );
+          updateNote,
+        });
         if (seeded) {
           const again = await fetchMyNotes({
             kind: "practice",
@@ -501,12 +502,165 @@ export default function AppShell({
     [notes],
   );
 
-  function clearCompose() {
+  function clearComposeFields() {
     setComposeScheduleAt(null);
     setComposeRemindAt(null);
     setComposeKind(null);
     setComposeParentUuid(null);
     setComposeNote(null);
+  }
+
+  function clearCompose() {
+    clearComposeFields();
+    setComposeStack([]);
+  }
+
+  function composeScreenLabel({
+    note,
+    kind,
+    parentUuid,
+  } = {}) {
+    const k = kind || note?.kind || "thought";
+    const isCh = Boolean(parentUuid) || Boolean(note?.parentUuid);
+    if (isCh && k === "insight") {
+      return note?.id ? "编辑章节" : "新章节";
+    }
+    if (note?.id) {
+      const t = displayTitle(note.title, note.body);
+      if (t) return t.length > 16 ? `${t.slice(0, 16)}…` : t;
+      return `编辑${kindNoun(k)}`;
+    }
+    return `新${kindNoun(k)}`;
+  }
+
+  function snapshotComposeOrigin() {
+    if (mode === "compose") {
+      return {
+        type: "compose",
+        note: composeNote,
+        kind: composeKind,
+        parentUuid: composeParentUuid,
+        scheduleAt: composeScheduleAt,
+        remindAt: composeRemindAt,
+        label: composeScreenLabel({
+          note: composeNote,
+          kind: composeKind,
+          parentUuid: composeParentUuid,
+        }),
+      };
+    }
+    if (mode === "reader" && selected?.id) {
+      const t = displayTitle(selected.title, selected.body) || "文章";
+      return {
+        type: "reader",
+        article: selected,
+        highlightCommentId,
+        label: t.length > 16 ? `${t.slice(0, 16)}…` : t,
+      };
+    }
+    if (mode === "author") {
+      return {
+        type: "author",
+        authorId,
+        label: profiles[authorId]?.displayName || "作者",
+      };
+    }
+    if (mode === "settings") {
+      return { type: "settings", label: "账号设置" };
+    }
+    if (mode === "auth") {
+      return { type: "auth", label: "登录" };
+    }
+    let label = "醍醐";
+    if (nav === "explore") {
+      label =
+        EXPLORE_TABS.find((t) => t.id === exploreTab)?.label || "觉照";
+    } else if (nav === "now") {
+      label = NOW_TABS.find((t) => t.id === nowTab)?.label || "当下";
+    } else if (nav === "notes") {
+      label = "念池";
+    } else if (nav === "other") {
+      label = "其他";
+    }
+    return {
+      type: "feed",
+      nav,
+      exploreTab,
+      nowTab,
+      otherTab,
+      label,
+    };
+  }
+
+  function applyComposeOrigin(origin, hintNote = null) {
+    if (origin?.type === "compose") {
+      setComposeNote(origin.note || null);
+      setComposeKind(origin.kind ?? origin.note?.kind ?? null);
+      setComposeParentUuid(
+        origin.parentUuid ?? origin.note?.parentUuid ?? null,
+      );
+      setComposeScheduleAt(origin.scheduleAt ?? null);
+      setComposeRemindAt(origin.remindAt ?? null);
+      setMode("compose");
+      return;
+    }
+    clearComposeFields();
+    if (origin?.type === "reader" && origin.article?.id) {
+      setSelected(origin.article);
+      setHighlightCommentId(origin.highlightCommentId || "");
+      setNav("explore");
+      setMode("reader");
+      syncArticleUrl(origin.article.id);
+      fetchArticleById(origin.article.id)
+        .then((live) => {
+          if (live) setSelected(live);
+        })
+        .catch(() => {});
+      return;
+    }
+    if (origin?.type === "author" && origin.authorId) {
+      setAuthorId(origin.authorId);
+      setNav("explore");
+      setMode("author");
+      return;
+    }
+    if (origin?.type === "settings") {
+      setMode("settings");
+      return;
+    }
+    if (origin?.type === "auth") {
+      setMode("auth");
+      return;
+    }
+    // feed / 空栈兜底：尽量尊重来源 tab；无来源时按笔记类型回列表
+    if (origin?.type === "feed") {
+      setNav(origin.nav || "explore");
+      if (origin.exploreTab) setExploreTab(origin.exploreTab);
+      if (origin.nowTab) setNowTab(origin.nowTab);
+      if (origin.otherTab) setOtherTab(origin.otherTab);
+      setMode("feed");
+      return;
+    }
+    if (hintNote?.kind === "practice") {
+      setNav("now");
+      setNowTab(hintNote?.scheduleAt ? "calendar" : "today");
+    } else if (hintNote?.kind === "insight") {
+      setNav("explore");
+      setExploreTab("mine");
+    } else if (hintNote?.kind === "thought") {
+      setNav("notes");
+    }
+    setMode("feed");
+  }
+
+  /** 退出当前编辑，回到栈顶来源（章节→父篇，详情→阅读器） */
+  function exitComposeToOrigin(hintNote = null) {
+    setComposeStack((stack) => {
+      const origin = stack.length ? stack[stack.length - 1] : null;
+      const next = stack.slice(0, -1);
+      queueMicrotask(() => applyComposeOrigin(origin, hintNote));
+      return next;
+    });
   }
 
   function leaveComposeThen(run) {
@@ -515,7 +669,6 @@ export default function AppShell({
       return;
     }
     if (!composeGuardRef.current?.isDirty?.()) {
-      clearCompose();
       run();
       return;
     }
@@ -528,11 +681,13 @@ export default function AppShell({
   }
 
   function openCompose(note = null, extras = {}) {
+    const origin = snapshotComposeOrigin();
     const enter = () => {
       if (!isLoggedIn) {
         needLogin();
         return;
       }
+      setComposeStack((s) => [...s, origin]);
       setComposeNote(note || null);
       setComposeScheduleAt(extras.scheduleAt ?? null);
       setComposeRemindAt(extras.remindAt ?? null);
@@ -551,41 +706,23 @@ export default function AppShell({
     try {
       const parent = await fetchMyNote(parentId);
       if (parent) {
-        openCompose(parent, { kind: "insight" });
+        // 不压栈：直接回到父篇编辑
+        setComposeStack((s) => s.slice(0, -1));
+        setComposeNote(parent);
+        setComposeKind("insight");
+        setComposeParentUuid(null);
+        setComposeScheduleAt(null);
+        setComposeRemindAt(null);
+        setMode("compose");
         return;
       }
     } catch (_) {}
-    clearCompose();
-    setNav("explore");
-    setExploreTab("mine");
-    setMode("feed");
+    exitComposeToOrigin();
     refreshMine().catch(() => {});
   }
 
   function afterNoteSaved(note) {
-    if (note?.kind === "practice") {
-      clearCompose();
-      setMode("feed");
-      setNav("now");
-      setNowTab(note?.scheduleAt ? "calendar" : "today");
-      return;
-    }
-    if (note?.kind === "insight") {
-      if (note.parentUuid) {
-        // 章节保存后回到父篇编辑
-        reopenParentInsight(note.parentUuid);
-        return;
-      }
-      clearCompose();
-      setNav("explore");
-      setExploreTab("mine");
-      setMode("feed");
-      refreshMine().catch(() => {});
-      return;
-    }
-    clearCompose();
-    setNav("notes");
-    setMode("feed");
+    exitComposeToOrigin(note);
   }
 
   function syncArticleUrl(articleId) {
@@ -777,11 +914,6 @@ export default function AppShell({
   ]
     .filter(Boolean)
     .join(" ");
-
-  const composeIsThought =
-    (composeKind ||
-      composeNote?.kind ||
-      (nav === "notes" ? "thought" : "")) === "thought";
 
   const mainTitle = (() => {
     if (mode === "compose") {
@@ -1252,7 +1384,43 @@ export default function AppShell({
       <main className="main">
         <div className="main-head">
           <div className="main-head-left">
-            <h2>{mainTitle}</h2>
+            {mode === "compose" && composeStack.length > 0 ? (
+              <nav className="compose-crumbs" aria-label="编辑路径">
+                {composeStack.map((crumb, i) => (
+                  <span key={`${crumb.type}-${i}`} className="compose-crumb-wrap">
+                    {i > 0 ? (
+                      <span className="compose-crumb-sep" aria-hidden>
+                        /
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="compose-crumb"
+                      onClick={() => {
+                        leaveComposeThen(() => {
+                          setComposeStack((stack) => {
+                            const origin = stack[i] || null;
+                            const next = stack.slice(0, i);
+                            queueMicrotask(() =>
+                              applyComposeOrigin(origin, null),
+                            );
+                            return next;
+                          });
+                        });
+                      }}
+                    >
+                      {crumb.label || "返回"}
+                    </button>
+                  </span>
+                ))}
+                <span className="compose-crumb-sep" aria-hidden>
+                  /
+                </span>
+                <span className="compose-crumb current">{mainTitle}</span>
+              </nav>
+            ) : (
+              <h2>{mainTitle}</h2>
+            )}
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {mode === "compose" ? (
@@ -1260,15 +1428,7 @@ export default function AppShell({
                 type="button"
                 className="btn ghost"
                 onClick={() => {
-                  leaveComposeThen(() => {
-                    const k =
-                      composeKind || composeNote?.kind || (composeIsThought ? "thought" : "");
-                    clearCompose();
-                    if (k === "thought") setNav("notes");
-                    else if (k === "practice") setNav("now");
-                    else if (k === "insight") setNav("explore");
-                    setMode("feed");
-                  });
+                  leaveComposeThen(() => exitComposeToOrigin());
                 }}
               >
                 返回
@@ -1383,15 +1543,7 @@ export default function AppShell({
                   await refreshMine().catch(() => {});
                   return;
                 }
-                clearCompose();
-                if (note?.kind === "practice") {
-                  setNav("now");
-                  setNowTab(note?.scheduleAt ? "calendar" : "today");
-                } else if (note?.kind === "insight") {
-                  setNav("explore");
-                  setExploreTab("mine");
-                } else setNav("notes");
-                setMode("feed");
+                exitComposeToOrigin(note);
                 await refreshHub().catch(() => {});
                 await refreshExplore().catch(() => {});
                 await refreshMine().catch(() => {});
@@ -1698,7 +1850,7 @@ export default function AppShell({
                     await refreshMine().catch(() => {});
                     const run = leaveDlg.run;
                     setLeaveDlg(null);
-                    clearCompose();
+                    // 不在此 clearCompose：由 run（返回来源 / 打开下一篇）自行处理栈
                     run();
                   } catch (_) {
                     /* toast 已在编辑器内 */
@@ -1716,7 +1868,6 @@ export default function AppShell({
                 onClick={() => {
                   const run = leaveDlg.run;
                   setLeaveDlg(null);
-                  clearCompose();
                   run();
                 }}
               >
