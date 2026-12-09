@@ -155,6 +155,18 @@ export async function PATCH(request, { params }) {
         patch.source_note_uuids = [];
       }
     }
+    if (
+      body.defaultCatalogSnap !== undefined ||
+      body.default_catalog_snap !== undefined
+    ) {
+      const raw = body.defaultCatalogSnap ?? body.default_catalog_snap;
+      if (raw == null) patch.default_catalog_snap = null;
+      else if (typeof raw === "object" && !Array.isArray(raw)) {
+        patch.default_catalog_snap = raw;
+      } else {
+        patch.default_catalog_snap = null;
+      }
+    }
 
     const recurTouched =
       body.recurFreq != null ||

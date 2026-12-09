@@ -194,6 +194,12 @@ export async function POST(request) {
     ? sourceRaw.map((x) => String(x)).filter(Boolean)
     : [];
 
+  const snapRaw = body.defaultCatalogSnap ?? body.default_catalog_snap;
+  let defaultCatalogSnap = null;
+  if (snapRaw != null && typeof snapRaw === "object" && !Array.isArray(snapRaw)) {
+    defaultCatalogSnap = snapRaw;
+  }
+
   const row = {
     id,
     owner_id: user.id,
@@ -205,6 +211,7 @@ export async function POST(request) {
     city: isChapter ? "" : city,
     cover_url: coverUrl,
     parent_uuid: parentUuid,
+    created_at: now,
     updated_at: now,
     listed_at:
       kind === "insight" && listingStatus === "listed" ? now : null,
@@ -212,6 +219,7 @@ export async function POST(request) {
     remind_at: remindAt,
     sort_order: sortOrder,
     source_note_uuids: sourceNoteUuids,
+    default_catalog_snap: defaultCatalogSnap,
     ...recur,
     deleted_at: null,
   };

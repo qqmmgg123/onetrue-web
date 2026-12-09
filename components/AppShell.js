@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createNote,
+  deleteNote,
   fetchArticleById,
   fetchListedArticles,
   fetchFollowingArticles,
@@ -270,6 +271,7 @@ export default function AppShell({
         const seeded = await ensureDefaultPractices(batch, user.id, {
           createNote,
           updateNote,
+          deleteNote,
         });
         if (seeded) {
           const again = await fetchMyNotes({

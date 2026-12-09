@@ -17,10 +17,9 @@ function rewriteHttpImages(root) {
   });
 }
 
-/** 与 App 对齐：字号/标题/粗斜体/列表/对齐 + 插图 */
+/** 与 App 对齐：标题(H1–H3)/粗斜体/列表/对齐 + 插图（不下发字号） */
 const TOOLBAR = [
   [{ header: [1, 2, 3, false] }],
-  [{ size: ["small", false, "large", "huge"] }],
   ["bold", "italic"],
   [{ list: "ordered" }, { list: "bullet" }],
   [{ align: [] }],
@@ -112,15 +111,23 @@ const QuillEditorField = forwardRef(function QuillEditorField(
       const q = quillRef.current;
       if (!q) return;
       let range = q.getSelection(true);
-      if (!range || range.length === 0) {
-        const len = Math.max(0, q.getLength() - 1);
-        if (len > 0) {
-          q.setSelection(0, len, "silent");
-          range = { index: 0, length: len };
-        }
+      if (!range) {
+        range = { index: Math.max(0, q.getLength() - 1), length: 0 };
       }
-      if (!range || range.length === 0) return;
-      if (ops.bold === true) q.formatText(range.index, range.length, "bold", true);
+      const wantsInline =
+        ops.bold === true || (ops.size != null && String(ops.size).trim());
+      const wantsBlock =
+        ops.header !== undefined ||
+        ops.list !== undefined ||
+        ops.align !== undefined;
+      // 行内且无选区：可扩到整篇（AI）；块级标题等绝不扩选，只改当前行
+      if (wantsInline && !wantsBlock && range.length === 0) {
+        const len = Math.max(0, q.getLength() - 1);
+        if (len > 0) range = { index: 0, length: len };
+      }
+      if (ops.bold === true && range.length > 0) {
+        q.formatText(range.index, range.length, "bold", true);
+      }
       if (typeof ops.header === "number") {
         q.formatLine(range.index, range.length, "header", ops.header || false);
       } else if (ops.header === null) {
@@ -142,7 +149,8 @@ const QuillEditorField = forwardRef(function QuillEditorField(
       ) {
         q.formatLine(range.index, range.length, "align", ops.align);
       }
-      if (ops.size) {
+      // 字号工具已下线；有显式选区时仍兼容旧 AI 指令
+      if (ops.size && range.length > 0) {
         q.formatText(range.index, range.length, "size", ops.size);
       }
       emitChange(q, onChangeRef.current);
@@ -169,6 +177,17 @@ const QuillEditorField = forwardRef(function QuillEditorField(
           toolbar: {
             container: TOOLBAR,
             handlers: {
+              // 标题是块级格式：只改光标/选区覆盖的行，禁止误伤全文
+              header(value) {
+                const range = q.getSelection(true);
+                if (!range) return;
+                q.formatLine(
+                  range.index,
+                  range.length,
+                  "header",
+                  value || false,
+                );
+              },
               image() {
                 const input = document.createElement("input");
                 input.type = "file";
