@@ -1,7 +1,7 @@
 "use client";
 
 import { excerpt, displayTitle, formatWhen } from "../lib/format";
-import { mediaDisplayUrl } from "../lib/media-url";
+import { coverListUrl, mediaDisplayUrl } from "../lib/media-url";
 import UserAvatar from "./UserAvatar";
 
 export default function ArticleFeed({
@@ -29,7 +29,12 @@ export default function ArticleFeed({
       {articles.map((a) => {
         const author = profiles?.[a.ownerId];
         const title = displayTitle(a.title, a.body);
-        const cover = String(a.coverUrl || "").trim();
+        const coverRaw = String(a.coverUrl || a.coverThumbUrl || "").trim();
+        const coverSrc = coverRaw
+          ? a.coverThumbUrl && !a.coverUrl
+            ? mediaDisplayUrl(a.coverThumbUrl)
+            : coverListUrl(a.coverUrl || a.coverThumbUrl)
+          : "";
         const footTime = footTimeOf?.(a) || a.listedAt;
         return (
           <div
@@ -45,13 +50,23 @@ export default function ArticleFeed({
               }
             }}
           >
-            <div className={`cover${cover ? " has-image" : ""}`}>
-              {cover ? (
+            <div className={`cover${coverSrc ? " has-image" : ""}`}>
+              {coverSrc ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={mediaDisplayUrl(cover)}
+                  src={coverSrc}
                   alt=""
                   className="cover-img"
+                  onError={(e) => {
+                    const full = String(a.coverUrl || "").trim();
+                    if (full && !e.currentTarget.dataset.fallback) {
+                      e.currentTarget.dataset.fallback = "1";
+                      e.currentTarget.src = mediaDisplayUrl(full);
+                      return;
+                    }
+                    e.currentTarget.style.display = "none";
+                    e.currentTarget.parentElement?.classList.remove("has-image");
+                  }}
                 />
               ) : null}
               {a.city ? (

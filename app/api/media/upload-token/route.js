@@ -11,7 +11,7 @@ import {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** 文章封面 / 正文插图：浏览器直传七牛凭证 */
+/** 文章封面 / 正文插图：浏览器直传七牛凭证（单图；缩略图用 CDN imageView） */
 export async function POST(request) {
   if (!hasServerSupabase()) {
     return NextResponse.json({ error: "未配置" }, { status: 503 });

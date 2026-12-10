@@ -143,7 +143,7 @@ export default function AvatarCropModal({ file, onCancel, onConfirm }) {
       <div className="crop-panel">
         <h3 style={{ margin: "0 0 8px" }}>裁剪头像</h3>
         <p className="hint" style={{ marginTop: 0 }}>
-          拖动调整位置，滑杆缩放；导出 512×512 JPEG
+          拖动调整位置，滑杆缩放；列表小图由七牛自动缩放
         </p>
         <canvas
           ref={canvasRef}

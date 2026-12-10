@@ -13,7 +13,12 @@ import {
   fetchChapters,
   updateNote,
 } from "../lib/api";
+import {
+  truncatedBefore,
+  withExdate,
+} from "../lib/recur-exceptions";
 import { apiUploadNoteImage } from "../lib/client-api";
+import { COVER_PICK_MAX_BYTES, assertPickSize } from "../lib/image-prepare";
 import { mediaDisplayUrl } from "../lib/media-url";
 import { resolveNoteTitleForSave } from "../lib/format";
 import {
@@ -48,9 +53,13 @@ import {
   toDatetimeLocalValue,
   weekdayToByDay,
 } from "../lib/note-recur";
+import { AI_ASSISTANT_ENABLED } from "../lib/feature-flags";
+import AppConfirmDialog from "./AppConfirmDialog";
 import NoteAiPanel from "./NoteAiPanel";
+import PracticeScopeDialog from "./PracticeScopeDialog";
 import QuillBodyView from "./QuillBodyView";
 import QuillEditorField from "./QuillEditorField";
+import ScheduleWhenFields from "./ScheduleWhenFields";
 import VoiceMicButton from "./VoiceMicButton";
 
 function initialOffset(note, kind) {
@@ -74,7 +83,7 @@ export function kindNoun(kind) {
 export function kindActionLabel(kind) {
   switch (kind) {
     case "practice":
-      return "添加";
+      return "安排";
     case "insight":
       return "发布";
     default:
@@ -100,7 +109,7 @@ function titlePlaceholder(kind) {
 function busyLabel(kind) {
   switch (kind) {
     case "practice":
-      return "正在添加…";
+      return "正在安排…";
     case "insight":
       return "正在发布…";
     default:
@@ -143,13 +152,19 @@ const NoteEditor = forwardRef(function NoteEditor(
   const [coverUrl, setCoverUrl] = useState(
     isChapter ? "" : note?.coverUrl || "",
   );
+  /** 本地未上传封面 File；发布时直传原图 */
+  const [coverLocalFile, setCoverLocalFile] = useState(null);
+  const [coverLocalPreviewUrl, setCoverLocalPreviewUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busyMessage, setBusyMessage] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPayload, setPreviewPayload] = useState(null);
   const [chapters, setChapters] = useState([]);
   const [tocOpen, setTocOpen] = useState(false);
   const [chaptersLoading, setChaptersLoading] = useState(false);
+  const [deleteAsk, setDeleteAsk] = useState(null); // null | 'simple' | 'scope'
+  const [scopeAsk, setScopeAsk] = useState(null); // { title, message, resolve }
   const quillRef = useRef(null);
   const editorLocked = busy || aiBusy;
   const micRef = useRef(null);
@@ -177,6 +192,16 @@ const NoteEditor = forwardRef(function NoteEditor(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.id, kind, isChapter]);
 
+  useEffect(() => {
+    return () => {
+      if (coverLocalPreviewUrl) {
+        try {
+          URL.revokeObjectURL(coverLocalPreviewUrl);
+        } catch (_) {}
+      }
+    };
+  }, [coverLocalPreviewUrl]);
+
   function stopMicOnKeyboard() {
     if (voiceInserting.current) return;
     micRef.current?.stopIfActive?.();
@@ -187,6 +212,7 @@ const NoteEditor = forwardRef(function NoteEditor(
     defaultKind === "practice" ||
       Boolean(note?.scheduleAt || initialScheduleAt),
   );
+  const [allDay, setAllDay] = useState(() => Boolean(note?.allDay));
   const [scheduleLocal, setScheduleLocal] = useState(() =>
     toDatetimeLocalValue(
       note?.scheduleAt ||
@@ -196,6 +222,14 @@ const NoteEditor = forwardRef(function NoteEditor(
           : null),
     ),
   );
+  const [scheduleEndLocal, setScheduleEndLocal] = useState(() => {
+    if (note?.scheduleEndAt) return toDatetimeLocalValue(note.scheduleEndAt);
+    const start = note?.scheduleAt || initialScheduleAt;
+    if (!start) return "";
+    const s = new Date(start);
+    if (Number.isNaN(s.getTime())) return "";
+    return toDatetimeLocalValue(new Date(s.getTime() + 60 * 60 * 1000));
+  });
   const [remindOffsetMin, setRemindOffsetMin] = useState(() =>
     initialOffset(note, defaultKind),
   );
@@ -245,8 +279,11 @@ const NoteEditor = forwardRef(function NoteEditor(
       kind: overrides.kind ?? kind,
       city: String(overrides.city ?? city ?? "").trim(),
       coverUrl: String(overrides.coverUrl ?? coverUrl ?? "").trim(),
+      coverLocal: Boolean(overrides.coverLocal ?? coverLocalFile),
       scheduleEnabled: overrides.scheduleEnabled ?? scheduleEnabled,
       scheduleLocal: overrides.scheduleLocal ?? scheduleLocal,
+      scheduleEndLocal: overrides.scheduleEndLocal ?? scheduleEndLocal,
+      allDay: overrides.allDay ?? allDay,
       remindOffsetMin: overrides.remindOffsetMin ?? remindOffsetMin,
       recurFreq: overrides.recurFreq ?? recurFreq,
       recurByday: overrides.recurByday ?? recurByday,
@@ -256,6 +293,16 @@ const NoteEditor = forwardRef(function NoteEditor(
     });
   }
 
+  function clearLocalCoverPreview() {
+    if (coverLocalPreviewUrl) {
+      try {
+        URL.revokeObjectURL(coverLocalPreviewUrl);
+      } catch (_) {}
+    }
+    setCoverLocalPreviewUrl("");
+    setCoverLocalFile(null);
+  }
+
   async function pickCover() {
     const input = document.createElement("input");
     input.type = "file";
@@ -263,16 +310,18 @@ const NoteEditor = forwardRef(function NoteEditor(
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      setBusy(true);
       try {
-        const { url } = await apiUploadNoteImage(file, { kind: "covers" });
-        if (!url) throw new Error("上传成功但未返回地址");
-        setCoverUrl(url);
-        toast?.("封面已更新");
+        assertPickSize(file, {
+          maxBytes: COVER_PICK_MAX_BYTES,
+          label: "封面",
+        });
+        clearLocalCoverPreview();
+        setCoverLocalFile(file);
+        setCoverLocalPreviewUrl(URL.createObjectURL(file));
+        setCoverUrl("");
+        toast?.("封面已添加，发布时再上传");
       } catch (e) {
-        toast?.(e.message || "封面上传失败");
-      } finally {
-        setBusy(false);
+        toast?.(e.message || "封面选择失败");
       }
     };
     input.click();
@@ -559,21 +608,75 @@ const NoteEditor = forwardRef(function NoteEditor(
     return /已删除指定片段|已改写指定片段|已在指定句/.test(String(tip || ""));
   }
 
-  async function handleDelete() {
+  function askPracticeScope(titleText, message) {
+    return new Promise((resolve) => {
+      setScopeAsk({ title: titleText, message, resolve });
+    });
+  }
+
+  function handleDelete() {
     if (!editing || !note?.id || busy) return;
-    const label = kindNoun(kind);
-    const name = (title || "").trim() || label;
-    if (!window.confirm(`确认删除「${name}」？`)) return;
+    if (kind === "practice" && isRecurringFreq(note.recurFreq)) {
+      setDeleteAsk("scope");
+      return;
+    }
+    setDeleteAsk("simple");
+  }
+
+  async function runConfirmedDelete(delMode = "all") {
+    if (!editing || !note?.id) return;
+    setDeleteAsk(null);
+    setBusyMessage("正在删除…");
     setBusy(true);
     try {
-      await deleteNote(note.id);
+      const at = note.scheduleAt ? new Date(note.scheduleAt) : new Date();
+      if (
+        kind === "practice" &&
+        isRecurringFreq(note.recurFreq) &&
+        delMode !== "all"
+      ) {
+        if (delMode === "one") {
+          await updateNote(note.id, {
+            recurExceptions: withExdate(note.recurExceptions, at),
+          });
+        } else if (delMode === "following") {
+          const untilDay = new Date(
+            at.getFullYear(),
+            at.getMonth(),
+            at.getDate() - 1,
+            23,
+            59,
+            59,
+            999,
+          );
+          const start = note.scheduleAt ? new Date(note.scheduleAt) : null;
+          if (start && start.getTime() >= at.getTime()) {
+            await deleteNote(note.id);
+          } else {
+            await updateNote(note.id, {
+              recurUntil: untilDay.toISOString(),
+              recurCount: null,
+              recurExceptions: truncatedBefore(note.recurExceptions, at),
+            });
+          }
+        }
+      } else {
+        await deleteNote(note.id);
+      }
       toast?.("已删除");
       onDeleted?.(note);
     } catch (e) {
       toast?.(e.message || "删除失败");
     } finally {
       setBusy(false);
+      setBusyMessage("");
     }
+  }
+
+  function mapScopeToDelMode(scope) {
+    if (scope === "thisOnly") return "one";
+    if (scope === "thisAndFollowing") return "following";
+    return "all";
   }
 
   async function handleSave({ silentEmpty = false, skipNavigate = false } = {}) {
@@ -600,6 +703,27 @@ const NoteEditor = forwardRef(function NoteEditor(
       throw new Error("标题必填");
     }
 
+    // 重复系列先问作用域，再进 busy，避免弹层被锁死
+    let editScope = null;
+    if (
+      editing &&
+      kind === "practice" &&
+      isRecurringFreq(note?.recurFreq) &&
+      (scheduleLocal || note?.scheduleAt)
+    ) {
+      const scopeName = (title || "").trim() || kindNoun(kind);
+      editScope = await askPracticeScope(
+        "保存重复践行",
+        `「${scopeName}」是重复系列，要保存到哪一种？`,
+      );
+      if (!editScope) return note;
+    }
+
+    const uploadingCover =
+      kind === "insight" && !isChapter && Boolean(coverLocalFile);
+    setBusyMessage(
+      uploadingCover ? "正在上传封面、发布…" : busyLabel(kind),
+    );
     setBusy(true);
     try {
       // 与 App 一致：笔记/备忘无标题时用正文首行截取落库
@@ -609,16 +733,24 @@ const NoteEditor = forwardRef(function NoteEditor(
         body: storedBody,
         format: kStoredQuill,
       });
+      let nextCoverUrl =
+        kind === "insight" && !isChapter ? String(coverUrl || "").trim() : "";
+      if (uploadingCover) {
+        const uploaded = await apiUploadNoteImage(coverLocalFile, {
+          kind: "covers",
+        });
+        nextCoverUrl = uploaded.url;
+        setCoverUrl(nextCoverUrl);
+        clearLocalCoverPreview();
+      }
       const payload = {
         title: resolvedTitle,
         body: storedBody,
         format: kStoredQuill,
         kind,
         city: isChapter ? "" : city,
-        coverUrl:
-          kind === "insight" && !isChapter
-            ? String(coverUrl || "").trim()
-            : "",
+        coverUrl: nextCoverUrl,
+        coverThumbUrl: "",
         listingStatus: kind === "insight" ? "listed" : "draft",
       };
       if (isChapter) {
@@ -633,7 +765,54 @@ const NoteEditor = forwardRef(function NoteEditor(
           toast?.("践行必须排期，请设置日程时间");
           throw new Error("践行必须排期");
         }
-        payload.scheduleAt = scheduleAt.toISOString();
+        payload.allDay = Boolean(allDay);
+        let endAt = fromDatetimeLocalValue(scheduleEndLocal);
+        if (allDay) {
+          const day = new Date(
+            scheduleAt.getFullYear(),
+            scheduleAt.getMonth(),
+            scheduleAt.getDate(),
+          );
+          payload.scheduleAt = day.toISOString();
+          let endDay = endAt
+            ? new Date(
+                endAt.getFullYear(),
+                endAt.getMonth(),
+                endAt.getDate(),
+              )
+            : day;
+          // exclusive 次日 0 点：展示日 = endAt - 1ms
+          if (
+            endAt &&
+            endAt.getHours() === 0 &&
+            endAt.getMinutes() === 0 &&
+            endAt > day
+          ) {
+            const last = new Date(endAt.getTime() - 1);
+            endDay = new Date(
+              last.getFullYear(),
+              last.getMonth(),
+              last.getDate(),
+            );
+          }
+          if (endDay < day) endDay = day;
+          endAt = new Date(endDay.getTime() + 24 * 3600 * 1000);
+        } else {
+          // 非全天：强制同一天的时间段
+          if (!endAt) endAt = new Date(scheduleAt.getTime() + 60 * 60 * 1000);
+          endAt = new Date(
+            scheduleAt.getFullYear(),
+            scheduleAt.getMonth(),
+            scheduleAt.getDate(),
+            endAt.getHours(),
+            endAt.getMinutes(),
+          );
+          if (endAt <= scheduleAt) {
+            endAt = new Date(scheduleAt.getTime() + 60 * 60 * 1000);
+          }
+          payload.scheduleAt = scheduleAt.toISOString();
+        }
+        payload.scheduleEndAt = endAt.toISOString();
         payload.remindOffsetMin = remindOffsetMin;
         const freq = normalizeRecurFreq(recurFreq);
         payload.recurFreq = freq === kRecurOnce ? "" : freq;
@@ -658,14 +837,62 @@ const NoteEditor = forwardRef(function NoteEditor(
         payload.remindAt = remind ? remind.toISOString() : null;
       } else {
         payload.scheduleAt = null;
+        payload.scheduleEndAt = null;
+        payload.allDay = false;
         payload.remindAt = null;
         payload.recurFreq = "";
         payload.remindOffsetMin = 0;
       }
 
-      const saved = editing
-        ? await updateNote(note.id, payload)
-        : await createNote(payload);
+      let saved;
+      if (editScope) {
+        const scope = editScope;
+        const { withOverride, truncatedBefore } = await import(
+          "../lib/recur-exceptions"
+        );
+        const seriesAt = new Date(
+          note.scheduleAt || payload.scheduleAt,
+        );
+        if (scope === "thisOnly") {
+          saved = await updateNote(note.id, {
+            recurExceptions: withOverride(note.recurExceptions, {
+              occurrenceAt: seriesAt.toISOString(),
+              scheduleAt: payload.scheduleAt,
+              scheduleEndAt: payload.scheduleEndAt,
+              allDay: payload.allDay,
+              title: payload.title,
+              body: payload.body,
+            }),
+          });
+        } else if (scope === "thisAndFollowing") {
+          const untilDay = new Date(
+            seriesAt.getFullYear(),
+            seriesAt.getMonth(),
+            seriesAt.getDate() - 1,
+            23,
+            59,
+            59,
+            999,
+          );
+          const start = note.scheduleAt ? new Date(note.scheduleAt) : null;
+          if (start && start.getTime() >= seriesAt.getTime()) {
+            saved = await updateNote(note.id, payload);
+          } else {
+            await updateNote(note.id, {
+              recurUntil: untilDay.toISOString(),
+              recurCount: null,
+              recurExceptions: truncatedBefore(note.recurExceptions, seriesAt),
+            });
+            saved = await createNote(payload);
+          }
+        } else {
+          saved = await updateNote(note.id, payload);
+        }
+      } else {
+        saved = editing
+          ? await updateNote(note.id, payload)
+          : await createNote(payload);
+      }
       const titleForBaseline =
         resolvedTitle || String(title || "").trim();
       if (resolvedTitle && resolvedTitle !== String(title || "").trim()) {
@@ -693,6 +920,7 @@ const NoteEditor = forwardRef(function NoteEditor(
       throw e;
     } finally {
       setBusy(false);
+      setBusyMessage("");
     }
   }
 
@@ -708,7 +936,10 @@ const NoteEditor = forwardRef(function NoteEditor(
   const action = kindActionLabel(kind);
 
   return (
-    <div className="note-editor-split">
+    <div
+      className={`note-editor-split${AI_ASSISTANT_ENABLED ? "" : " solo"}`}
+    >
+      <div className="note-editor-col">
       <div className="note-editor-main-scroll">
       <div className="panel note-editor-main">
         <div className="field">
@@ -726,12 +957,14 @@ const NoteEditor = forwardRef(function NoteEditor(
 
         {kind === "insight" && !isChapter ? (
           <div className="field article-cover-field">
-            <label>封面（与发布后阅读页同为 16:9）</label>
+            <label>封面（先本地预览，发布时上传；不超过 5MB）</label>
             <div className="article-cover-picker">
-              {coverUrl ? (
+              {coverLocalPreviewUrl || coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={mediaDisplayUrl(coverUrl)}
+                  src={
+                    coverLocalPreviewUrl || mediaDisplayUrl(coverUrl)
+                  }
                   alt="封面"
                   className="article-cover-preview"
                   onError={(e) => {
@@ -743,7 +976,7 @@ const NoteEditor = forwardRef(function NoteEditor(
               ) : null}
               <div
                 className="article-cover-empty"
-                hidden={Boolean(coverUrl)}
+                hidden={Boolean(coverLocalPreviewUrl || coverUrl)}
               >
                 未设置封面
               </div>
@@ -754,14 +987,19 @@ const NoteEditor = forwardRef(function NoteEditor(
                   disabled={editorLocked}
                   onClick={pickCover}
                 >
-                  {coverUrl ? "更换封面" : "上传封面"}
+                  {coverLocalPreviewUrl || coverUrl
+                    ? "更换封面"
+                    : "添加封面"}
                 </button>
-                {coverUrl ? (
+                {coverLocalPreviewUrl || coverUrl ? (
                   <button
                     type="button"
                     className="btn ghost"
                     disabled={editorLocked}
-                    onClick={() => setCoverUrl("")}
+                    onClick={() => {
+                      clearLocalCoverPreview();
+                      setCoverUrl("");
+                    }}
                   >
                     清除
                   </button>
@@ -874,13 +1112,60 @@ const NoteEditor = forwardRef(function NoteEditor(
             <p className="hint" style={{ margin: "0 0 8px" }}>
               践行须排期到日历
             </p>
-            <div className="field">
-              <label>日程时间</label>
+            <label className="schedule-all-day">
               <input
-                type="datetime-local"
-                value={scheduleLocal}
+                type="checkbox"
+                checked={allDay}
                 disabled={editorLocked}
-                onChange={(e) => setScheduleLocal(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAllDay(next);
+                  const s =
+                    fromDatetimeLocalValue(scheduleLocal) ||
+                    new Date(Date.now() + 5 * 60000);
+                  if (next) {
+                    const day = new Date(
+                      s.getFullYear(),
+                      s.getMonth(),
+                      s.getDate(),
+                    );
+                    setScheduleLocal(toDatetimeLocalValue(day));
+                    setScheduleEndLocal(
+                      toDatetimeLocalValue(
+                        new Date(day.getTime() + 24 * 3600 * 1000),
+                      ),
+                    );
+                  } else {
+                    const start = new Date(
+                      s.getFullYear(),
+                      s.getMonth(),
+                      s.getDate(),
+                      9,
+                      0,
+                    );
+                    setScheduleLocal(toDatetimeLocalValue(start));
+                    setScheduleEndLocal(
+                      toDatetimeLocalValue(
+                        new Date(start.getTime() + 60 * 60000),
+                      ),
+                    );
+                  }
+                }}
+              />
+              <span>全天</span>
+            </label>
+            <div className="field">
+              <label>{allDay ? "起止日期" : "日期与时间"}</label>
+              <ScheduleWhenFields
+                allDay={allDay}
+                disabled={editorLocked}
+                start={fromDatetimeLocalValue(scheduleLocal)}
+                end={fromDatetimeLocalValue(scheduleEndLocal)}
+                onChange={({ start, end, allDay: ad }) => {
+                  setAllDay(Boolean(ad));
+                  setScheduleLocal(toDatetimeLocalValue(start));
+                  setScheduleEndLocal(toDatetimeLocalValue(end));
+                }}
               />
             </div>
 
@@ -991,14 +1276,11 @@ const NoteEditor = forwardRef(function NoteEditor(
           </div>
         ) : null}
 
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            flexWrap: "wrap",
-            alignItems: "center",
-          }}
-        >
+      </div>
+      </div>
+
+      <div className="note-editor-dock" role="toolbar" aria-label="编辑操作">
+        <div className="note-editor-dock-inner">
           {kind === "insight" ? (
             <button
               className="btn ghost"
@@ -1009,7 +1291,8 @@ const NoteEditor = forwardRef(function NoteEditor(
                 const stored =
                   ops != null
                     ? bodyToStorage(ops)
-                    : String(bodySeed || "") || bodyToStorage([{ insert: "\n" }]);
+                    : String(bodySeed || "") ||
+                      bodyToStorage([{ insert: "\n" }]);
                 const resolved = resolveNoteTitleForSave({
                   kind: "insight",
                   title,
@@ -1019,7 +1302,10 @@ const NoteEditor = forwardRef(function NoteEditor(
                 setPreviewPayload({
                   title: resolved || String(title || "").trim() || "感悟",
                   body: stored,
-                  coverUrl: String(coverUrl || "").trim(),
+                  coverUrl: coverLocalPreviewUrl
+                    ? coverLocalPreviewUrl
+                    : String(coverUrl || "").trim(),
+                  coverIsLocal: Boolean(coverLocalPreviewUrl),
                 });
                 setPreviewOpen(true);
               }}
@@ -1045,7 +1331,7 @@ const NoteEditor = forwardRef(function NoteEditor(
               删除
             </button>
           ) : null}
-          <div style={{ flex: "1 1 auto", minWidth: 8 }} />
+          <div className="note-editor-dock-spacer" />
           {!isChapter && kind !== "insight" ? (
             <button
               className="btn ghost"
@@ -1056,7 +1342,8 @@ const NoteEditor = forwardRef(function NoteEditor(
                 const stored =
                   ops != null
                     ? bodyToStorage(ops)
-                    : String(bodySeed || "") || bodyToStorage([{ insert: "\n" }]);
+                    : String(bodySeed || "") ||
+                      bodyToStorage([{ insert: "\n" }]);
                 onForkToKind?.({
                   kind: "insight",
                   title,
@@ -1065,7 +1352,7 @@ const NoteEditor = forwardRef(function NoteEditor(
                 });
               }}
             >
-              分享为感想
+              分享到感悟
             </button>
           ) : null}
           {!isChapter && kind !== "practice" ? (
@@ -1078,7 +1365,8 @@ const NoteEditor = forwardRef(function NoteEditor(
                 const stored =
                   ops != null
                     ? bodyToStorage(ops)
-                    : String(bodySeed || "") || bodyToStorage([{ insert: "\n" }]);
+                    : String(bodySeed || "") ||
+                      bodyToStorage([{ insert: "\n" }]);
                 onForkToKind?.({
                   kind: "practice",
                   title,
@@ -1093,6 +1381,48 @@ const NoteEditor = forwardRef(function NoteEditor(
         </div>
       </div>
       </div>
+
+      {busy ? (
+        <div className="memo-busy-backdrop" role="alert" aria-busy="true">
+          <div className="memo-busy-dialog">
+            <div className="memo-busy-spinner" />
+            <span>{busyMessage || busyLabel(kind)}</span>
+          </div>
+        </div>
+      ) : null}
+
+      <AppConfirmDialog
+        open={deleteAsk === "simple"}
+        title="确定要删除吗？"
+        message={`删除「${(title || "").trim() || kindNoun(kind)}」后将无法恢复。`}
+        confirmLabel="确定"
+        tone="danger"
+        busy={busy}
+        onCancel={() => setDeleteAsk(null)}
+        onConfirm={() => runConfirmedDelete("all")}
+      />
+
+      <PracticeScopeDialog
+        open={deleteAsk === "scope"}
+        title="删除重复践行"
+        message={`「${(title || "").trim() || kindNoun(kind)}」是重复系列，要删除哪一种？`}
+        onCancel={() => setDeleteAsk(null)}
+        onPick={(scope) => runConfirmedDelete(mapScopeToDelMode(scope))}
+      />
+
+      <PracticeScopeDialog
+        open={Boolean(scopeAsk)}
+        title={scopeAsk?.title || "保存重复践行"}
+        message={scopeAsk?.message}
+        onCancel={() => {
+          scopeAsk?.resolve?.(null);
+          setScopeAsk(null);
+        }}
+        onPick={(scope) => {
+          scopeAsk?.resolve?.(scope);
+          setScopeAsk(null);
+        }}
+      />
 
       {previewOpen && previewPayload ? (
         <div
@@ -1121,7 +1451,11 @@ const NoteEditor = forwardRef(function NoteEditor(
                 <div className="reader-cover">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={mediaDisplayUrl(previewPayload.coverUrl)}
+                    src={
+                      previewPayload.coverIsLocal
+                        ? previewPayload.coverUrl
+                        : mediaDisplayUrl(previewPayload.coverUrl)
+                    }
                     alt=""
                   />
                 </div>
@@ -1137,17 +1471,19 @@ const NoteEditor = forwardRef(function NoteEditor(
         </div>
       ) : null}
 
-      <aside className="note-editor-aside">
-        <NoteAiPanel
-          refKey={aiRefKey}
-          expanded
-          sideLayout
-          getDraft={getDraft}
-          applyTools={applyTools}
-          toast={toast}
-          onBusyChange={setAiBusy}
-        />
-      </aside>
+      {AI_ASSISTANT_ENABLED ? (
+        <aside className="note-editor-aside">
+          <NoteAiPanel
+            refKey={aiRefKey}
+            expanded
+            sideLayout
+            getDraft={getDraft}
+            applyTools={applyTools}
+            toast={toast}
+            onBusyChange={setAiBusy}
+          />
+        </aside>
+      ) : null}
     </div>
   );
 });

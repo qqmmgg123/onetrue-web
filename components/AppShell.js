@@ -5,6 +5,7 @@ import {
   createNote,
   deleteNote,
   fetchArticleById,
+  fetchDismissedDefaultPracticeIds,
   fetchListedArticles,
   fetchFollowingArticles,
   fetchMyFavorites,
@@ -75,6 +76,7 @@ const NAV = HIDE_FOR_ICP_REVIEW
 
 const NOW_TABS = [
   { id: "today", label: "今日" },
+  { id: "not_started", label: "未开始" },
   { id: "expired", label: "已过期" },
   { id: "completed", label: "已办结" },
   { id: "calendar", label: "日历" },
@@ -272,6 +274,7 @@ export default function AppShell({
           createNote,
           updateNote,
           deleteNote,
+          fetchDismissedIds: fetchDismissedDefaultPracticeIds,
         });
         if (seeded) {
           const again = await fetchMyNotes({
@@ -1528,12 +1531,88 @@ export default function AppShell({
                 }
               }}
               onCreated={async (note) => {
+                // 先本地合并封面，避免刷新失败时列表空白封面
+                if (note?.id && note?.kind === "insight") {
+                  const patch = (list) => {
+                    const i = list.findIndex((a) => a.id === note.id);
+                    if (i < 0) {
+                      return [
+                        {
+                          id: note.id,
+                          title: note.title || "",
+                          body: note.body || "",
+                          format: note.format || "quill",
+                          city: note.city || "",
+                          coverUrl: note.coverUrl || "",
+                          coverThumbUrl: note.coverThumbUrl || "",
+                          listedAt: note.listedAt || new Date().toISOString(),
+                          ownerId: note.ownerId || user?.id || "",
+                          parentUuid: note.parentUuid || null,
+                          sortOrder: note.sortOrder || 0,
+                          viewCount: 0,
+                          recommendCount: 0,
+                          commentCount: 0,
+                        },
+                        ...list,
+                      ];
+                    }
+                    const next = list.slice();
+                    next[i] = {
+                      ...next[i],
+                      title: note.title ?? next[i].title,
+                      body: note.body ?? next[i].body,
+                      coverUrl: note.coverUrl ?? next[i].coverUrl,
+                      coverThumbUrl:
+                        note.coverThumbUrl ?? next[i].coverThumbUrl,
+                      listedAt: note.listedAt ?? next[i].listedAt,
+                    };
+                    return next;
+                  };
+                  setMineArticles((list) => patch(list));
+                  setArticles((list) => patch(list));
+                }
                 await refreshHub().catch(() => {});
                 await refreshExplore().catch(() => {});
                 await refreshMine().catch(() => {});
                 afterNoteSaved(note);
               }}
               onSaved={async (note) => {
+                if (note?.id) {
+                  const merge = (list) =>
+                    list.map((a) =>
+                      a.id === note.id
+                        ? {
+                            ...a,
+                            title: note.title ?? a.title,
+                            body: note.body ?? a.body,
+                            coverUrl:
+                              note.coverUrl != null ? note.coverUrl : a.coverUrl,
+                            coverThumbUrl:
+                              note.coverThumbUrl != null
+                                ? note.coverThumbUrl
+                                : a.coverThumbUrl,
+                            listedAt: note.listedAt ?? a.listedAt,
+                          }
+                        : a,
+                    );
+                  setMineArticles(merge);
+                  setArticles(merge);
+                  setSelected((cur) =>
+                    cur?.id === note.id
+                      ? {
+                          ...cur,
+                          title: note.title ?? cur.title,
+                          body: note.body ?? cur.body,
+                          coverUrl:
+                            note.coverUrl != null ? note.coverUrl : cur.coverUrl,
+                          coverThumbUrl:
+                            note.coverThumbUrl != null
+                              ? note.coverThumbUrl
+                              : cur.coverThumbUrl,
+                        }
+                      : cur,
+                  );
+                }
                 await refreshHub().catch(() => {});
                 await refreshExplore().catch(() => {});
                 await refreshMine().catch(() => {});
@@ -1589,6 +1668,7 @@ export default function AppShell({
                     listingStatus: selected.listingStatus || "listed",
                     city: selected.city || "",
                     coverUrl: selected.coverUrl || "",
+                    coverThumbUrl: selected.coverThumbUrl || "",
                     listedAt: selected.listedAt,
                     updatedAt: selected.updatedAt,
                     scheduleAt: selected.scheduleAt || null,

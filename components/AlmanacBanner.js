@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "./AuthProvider";
 import { getAlmanac } from "../lib/almanac";
 import {
@@ -10,7 +10,7 @@ import {
 } from "../lib/daily-ops";
 import { fetchDailyOps, saveDailyOps } from "../lib/api";
 
-export default function AlmanacBanner() {
+export default function AlmanacBanner({ onReady, hidden = false }) {
   const { isLoggedIn, isAdmin } = useAuth();
   const info = useMemo(() => {
     try {
@@ -24,11 +24,21 @@ export default function AlmanacBanner() {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const readySent = useRef(false);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+
+  const notifyReady = useCallback(() => {
+    if (readySent.current) return;
+    readySent.current = true;
+    onReadyRef.current?.();
+  }, []);
 
   const reload = useCallback(async () => {
     if (!isLoggedIn) {
       setOpsText("");
       setLoading(false);
+      notifyReady();
       return;
     }
     setLoading(true);
@@ -39,14 +49,22 @@ export default function AlmanacBanner() {
       setOpsText("");
     } finally {
       setLoading(false);
+      notifyReady();
     }
-  }, [isLoggedIn]);
+  }, [isLoggedIn, notifyReady]);
 
   useEffect(() => {
+    readySent.current = false;
+    if (!info) {
+      setLoading(false);
+      notifyReady();
+      return undefined;
+    }
     reload();
-  }, [reload]);
+    return undefined;
+  }, [reload, info, notifyReady]);
 
-  if (!info) return null;
+  if (!info || hidden || loading) return null;
 
   const line1 = [info.lunarText, info.jieqi].filter(Boolean).join(" · ");
   const line2 = info.jieqi && !info.festivals.length ? "" : info.jieqiHint;
@@ -72,9 +90,7 @@ export default function AlmanacBanner() {
 
   return (
     <aside className="almanac-banner" aria-label="今日黄历">
-      {loading ? (
-        <div className="almanac-line hint">加载中…</div>
-      ) : ops ? (
+      {ops ? (
         <div className="almanac-line almanac-ops">
           {filled.split("\n").map((line, i) => (
             <div key={i}>{line || "\u00a0"}</div>

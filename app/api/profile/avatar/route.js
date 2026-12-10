@@ -35,8 +35,8 @@ export async function POST(request) {
     return NextResponse.json({ error: "请选择图片" }, { status: 400 });
   }
   const buf = Buffer.from(await file.arrayBuffer());
-  if (buf.length > 2 * 1024 * 1024) {
-    return NextResponse.json({ error: "头像请小于 2MB" }, { status: 400 });
+  if (buf.length > 8 * 1024 * 1024) {
+    return NextResponse.json({ error: "头像请小于 8MB" }, { status: 400 });
   }
   const ts = Date.now();
   const key = `avatars/${user.id}/${ts}.jpg`;

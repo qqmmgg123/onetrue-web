@@ -20,6 +20,8 @@ import { articleSharePath } from "../lib/site";
 import { useAuth } from "./AuthProvider";
 import { IconHeart, IconStar } from "./icons";
 import { pinyinRubyHtml } from "../lib/pinyin-ruby";
+import AppConfirmDialog from "./AppConfirmDialog";
+import CopyPractice from "./CopyPractice";
 import QuillBodyView from "./QuillBodyView";
 import ReadAloudButton from "./ReadAloudButton";
 import UserAvatar from "./UserAvatar";
@@ -51,6 +53,8 @@ export default function ArticleReader({
   const [busy, setBusy] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
   const [showPinyin, setShowPinyin] = useState(false);
+  const [copyMode, setCopyMode] = useState(false);
+  const [deleteAsk, setDeleteAsk] = useState(false);
   const inputRef = useRef(null);
   const commentRefs = useRef({});
 
@@ -92,6 +96,7 @@ export default function ArticleReader({
     setViewCount(article.viewCount || 0);
     setReplyTo(null);
     setCommentText("");
+    setCopyMode(false);
 
     // 近期阅读：仅登录用户（本机缓存 + 云端）；游客不记
     try {
@@ -170,14 +175,31 @@ export default function ArticleReader({
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
-  const cover = isChapter ? "" : String(article.coverUrl || "").trim();
+  const cover = isChapter
+    ? ""
+    : String(article.coverUrl || article.coverThumbUrl || "").trim();
 
   return (
+    <>
     <article className="reader">
       {cover ? (
         <div className="reader-cover">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={mediaDisplayUrl(cover)} alt="" />
+          <img
+            src={mediaDisplayUrl(cover)}
+            alt=""
+            onError={(e) => {
+              const thumb = String(article.coverThumbUrl || "").trim();
+              const full = String(article.coverUrl || "").trim();
+              const alt = full && cover !== full ? full : thumb && cover !== thumb ? thumb : "";
+              if (alt && e.currentTarget.src !== mediaDisplayUrl(alt)) {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = mediaDisplayUrl(alt);
+                return;
+              }
+              e.currentTarget.closest(".reader-cover")?.remove();
+            }}
+          />
         </div>
       ) : null}
       {showPinyin ? (
@@ -260,6 +282,14 @@ export default function ArticleReader({
           body={article.body}
           format={article.format}
         />
+        <button
+          type="button"
+          className={`btn ghost${copyMode ? " on" : ""}`}
+          aria-pressed={copyMode}
+          onClick={() => setCopyMode((v) => !v)}
+        >
+          {copyMode ? "在抄写" : "抄写"}
+        </button>
         {!isMine && article.ownerId ? (
           <button
             className={`btn ghost ${following ? "on" : ""}`}
@@ -284,17 +314,7 @@ export default function ArticleReader({
           <button
             className="btn ghost"
             disabled={busy}
-            onClick={() =>
-              guard(async () => {
-                const name = displayTitle(article.title, article.body, "文章");
-                if (!window.confirm(`确认删除「${name}」？删除后无法恢复。`)) {
-                  return;
-                }
-                await deleteNote(article.id);
-                toast?.("已删除");
-                onDeleted?.(article);
-              })
-            }
+            onClick={() => setDeleteAsk(true)}
           >
             删除
           </button>
@@ -302,11 +322,20 @@ export default function ArticleReader({
       </div>
 
       <div className="reader-body">
-        <QuillBodyView
-          body={article.body}
-          format={article.format}
-          showPinyin={showPinyin}
-        />
+        {copyMode ? (
+          <CopyPractice
+            body={article.body}
+            format={article.format}
+            showPinyin={showPinyin}
+            onExit={() => setCopyMode(false)}
+          />
+        ) : (
+          <QuillBodyView
+            body={article.body}
+            format={article.format}
+            showPinyin={showPinyin}
+          />
+        )}
       </div>
 
       {hasChapters ? (
@@ -592,5 +621,28 @@ export default function ArticleReader({
         </form>
       </div>
     </article>
+
+    <AppConfirmDialog
+      open={deleteAsk}
+      title="确定要删除吗？"
+      message={`删除「${displayTitle(
+        article?.title,
+        article?.body,
+        "文章",
+      )}」后将无法恢复。`}
+      confirmLabel="确定"
+      tone="danger"
+      busy={busy}
+      onCancel={() => setDeleteAsk(false)}
+      onConfirm={() =>
+        guard(async () => {
+          setDeleteAsk(false);
+          await deleteNote(article.id);
+          toast?.("已删除");
+          onDeleted?.(article);
+        })
+      }
+    />
+    </>
   );
 }

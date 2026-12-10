@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, excerpt, formatWhen } from "../lib/format";
 import { sortThoughtsForList } from "../lib/practice-list";
+import AppConfirmDialog from "./AppConfirmDialog";
 
 function thoughtExcerpt(n) {
   return excerpt(n.body || "", 180);
@@ -41,6 +42,7 @@ export default function ThoughtPanel({
 }) {
   const [busyId, setBusyId] = useState("");
   const [modalBusy, setModalBusy] = useState("");
+  const [deleteAsk, setDeleteAsk] = useState(null); // note
   const [ordered, setOrdered] = useState(() => sortThoughtsForList(notes));
   const sentinelRef = useRef(null);
 
@@ -83,10 +85,15 @@ export default function ThoughtPanel({
     }
   }
 
-  async function confirmDelete(n) {
+  function confirmDelete(n) {
     if (!n?.id) return;
-    const title = displayTitle(n.title, n.body, "念头", n.format);
-    if (!window.confirm(`确认删除「${title}」？`)) return;
+    setDeleteAsk(n);
+  }
+
+  async function runConfirmedDelete() {
+    const n = deleteAsk;
+    if (!n?.id) return;
+    setDeleteAsk(null);
     setBusyId(n.id);
     try {
       await withModalBusy("正在删除…", async () => {
@@ -130,6 +137,7 @@ export default function ThoughtPanel({
   }
 
   return (
+    <>
     <div className="memo-grid-wrap">
       {modalBusy ? (
         <div className="memo-busy-backdrop" role="alert" aria-busy="true">
@@ -213,5 +221,26 @@ export default function ThoughtPanel({
         <div className="middle-load-more">没有更多了</div>
       ) : null}
     </div>
+
+    <AppConfirmDialog
+      open={Boolean(deleteAsk)}
+      title="确定要删除吗？"
+      message={
+        deleteAsk
+          ? `删除「${displayTitle(
+              deleteAsk.title,
+              deleteAsk.body,
+              "念头",
+              deleteAsk.format,
+            )}」后将无法恢复。`
+          : ""
+      }
+      confirmLabel="确定"
+      tone="danger"
+      busy={Boolean(modalBusy)}
+      onCancel={() => setDeleteAsk(null)}
+      onConfirm={runConfirmedDelete}
+    />
+    </>
   );
 }

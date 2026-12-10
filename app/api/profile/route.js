@@ -29,7 +29,7 @@ export async function GET(request) {
     const rows = await (
       await import("../../../lib/server/rest")
     ).restGet(
-      `/profiles?select=id,nickname,avatar_url&id=in.(${list})`,
+      `/profiles?select=id,nickname,avatar_url,avatar_thumb_url&id=in.(${list})`,
       { accessToken: token },
     );
     const profiles = {};
@@ -38,6 +38,7 @@ export async function GET(request) {
         id: r.id,
         nickname: r.nickname || "",
         avatarUrl: r.avatar_url || "",
+        avatarThumbUrl: r.avatar_thumb_url || "",
         displayName:
           (r.nickname || "").trim() || `用户${String(r.id).slice(0, 4)}`,
       };
@@ -72,6 +73,9 @@ export async function PATCH(request) {
   };
   if (body.nickname != null) payload.nickname = String(body.nickname).trim();
   if (body.avatarUrl != null) payload.avatar_url = String(body.avatarUrl).trim();
+  if (body.avatarThumbUrl != null) {
+    payload.avatar_thumb_url = String(body.avatarThumbUrl).trim();
+  }
 
   try {
     await ensureProfileServer(token, user, payload.nickname || "");
@@ -85,6 +89,7 @@ export async function PATCH(request) {
           id: row.id,
           nickname: row.nickname || "",
           avatarUrl: row.avatar_url || "",
+          avatarThumbUrl: row.avatar_thumb_url || "",
           displayName:
             (row.nickname || "").trim() ||
             `用户${String(row.id).slice(0, 4)}`,

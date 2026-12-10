@@ -28,6 +28,29 @@ export async function GET(request) {
   }
   try {
     const url = new URL(request.url);
+    // 用户曾删除的默认践行目录 id（软删 + default: 来源），供补种时跳过
+    if (url.searchParams.get("dismissedDefaults") === "1") {
+      const rows = await restGet(
+        `/notes?select=source_note_uuids&owner_id=eq.${user.id}&kind=eq.practice&deleted_at=not.is.null&limit=200`,
+        { accessToken: token },
+      );
+      const dismissedIds = [];
+      const seen = new Set();
+      for (const row of rows || []) {
+        const sources = row?.source_note_uuids;
+        const list = Array.isArray(sources) ? sources : [];
+        for (const raw of list) {
+          const s = String(raw || "").trim();
+          if (!s.startsWith("default:")) continue;
+          const id = s.slice("default:".length).trim();
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          dismissedIds.push(id);
+        }
+      }
+      return NextResponse.json({ dismissedIds });
+    }
+
     const limitRaw = Number(url.searchParams.get("limit") || 40);
     const offsetRaw = Number(url.searchParams.get("offset") || 0);
     const kindRaw = String(url.searchParams.get("kind") || "").trim();
@@ -104,7 +127,19 @@ export async function POST(request) {
   let scheduleAt = body.scheduleAt
     ? new Date(body.scheduleAt).toISOString()
     : null;
+  let scheduleEndAt = body.scheduleEndAt || body.schedule_end_at
+    ? new Date(body.scheduleEndAt ?? body.schedule_end_at).toISOString()
+    : null;
+  const allDay = Boolean(body.allDay ?? body.all_day);
   let remindAt = body.remindAt ? new Date(body.remindAt).toISOString() : null;
+  const recurExceptionsRaw =
+    body.recurExceptions ?? body.recur_exceptions ?? null;
+  const recurExceptions =
+    recurExceptionsRaw &&
+    typeof recurExceptionsRaw === "object" &&
+    !Array.isArray(recurExceptionsRaw)
+      ? recurExceptionsRaw
+      : { exdates: [], overrides: [] };
 
   // 践行必须排期；无 scheduleAt 的「践行」降为念头（进念池）。
   if (kind === "practice" && !scheduleAt) {
@@ -135,6 +170,7 @@ export async function POST(request) {
     }
   } else {
     scheduleAt = null;
+    scheduleEndAt = null;
     remindAt = null;
     Object.assign(recur, recurFieldsFromBody({}, { kind: "thought" }));
   }
@@ -188,6 +224,10 @@ export async function POST(request) {
     kind === "insight" && !isChapter
       ? String(body.coverUrl ?? body.cover_url ?? "").trim()
       : "";
+  const coverThumbUrl =
+    kind === "insight" && !isChapter
+      ? String(body.coverThumbUrl ?? body.cover_thumb_url ?? "").trim()
+      : "";
 
   const sourceRaw = body.sourceNoteUuids ?? body.source_note_uuids;
   const sourceNoteUuids = Array.isArray(sourceRaw)
@@ -210,13 +250,17 @@ export async function POST(request) {
     listing_status: kind === "insight" ? listingStatus : "draft",
     city: isChapter ? "" : city,
     cover_url: coverUrl,
+    cover_thumb_url: coverThumbUrl,
     parent_uuid: parentUuid,
     created_at: now,
     updated_at: now,
     listed_at:
       kind === "insight" && listingStatus === "listed" ? now : null,
     schedule_at: scheduleAt,
+    schedule_end_at: scheduleEndAt,
+    all_day: allDay,
     remind_at: remindAt,
+    recur_exceptions: recurExceptions,
     sort_order: sortOrder,
     source_note_uuids: sourceNoteUuids,
     default_catalog_snap: defaultCatalogSnap,
@@ -225,7 +269,21 @@ export async function POST(request) {
   };
 
   try {
-    const rows = await restPost("/notes", row, { accessToken: token });
+    let rows;
+    try {
+      rows = await restPost("/notes", row, { accessToken: token });
+    } catch (e) {
+      const msg = String(e?.message || e || "");
+      if (
+        row.cover_thumb_url != null &&
+        (/cover_thumb_url/i.test(msg) || e?.code === "42703" || e?.code === "PGRST204")
+      ) {
+        const { cover_thumb_url: _t, ...rest } = row;
+        rows = await restPost("/notes", rest, { accessToken: token });
+      } else {
+        throw e;
+      }
+    }
     const saved = Array.isArray(rows) ? rows[0] : rows;
     if (row.listing_status === "listed") {
       try {

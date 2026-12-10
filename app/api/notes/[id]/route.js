@@ -69,6 +69,11 @@ export async function PATCH(request, { params }) {
     if (body.coverUrl != null || body.cover_url != null) {
       patch.cover_url = String(body.coverUrl ?? body.cover_url ?? "").trim();
     }
+    if (body.coverThumbUrl != null || body.cover_thumb_url != null) {
+      patch.cover_thumb_url = String(
+        body.coverThumbUrl ?? body.cover_thumb_url ?? "",
+      ).trim();
+    }
     if (body.sortOrder != null || body.sort_order != null) {
       const so = Number(body.sortOrder ?? body.sort_order);
       if (Number.isFinite(so)) patch.sort_order = Math.trunc(so);
@@ -137,6 +142,28 @@ export async function PATCH(request, { params }) {
       patch.schedule_at = body.scheduleAt
         ? new Date(body.scheduleAt).toISOString()
         : null;
+    }
+    if (
+      body.scheduleEndAt !== undefined ||
+      body.schedule_end_at !== undefined
+    ) {
+      const raw = body.scheduleEndAt ?? body.schedule_end_at;
+      patch.schedule_end_at = raw ? new Date(raw).toISOString() : null;
+    }
+    if (body.allDay !== undefined || body.all_day !== undefined) {
+      patch.all_day = Boolean(body.allDay ?? body.all_day);
+    }
+    if (
+      body.recurExceptions !== undefined ||
+      body.recur_exceptions !== undefined
+    ) {
+      const raw = body.recurExceptions ?? body.recur_exceptions;
+      if (raw == null) patch.recur_exceptions = { exdates: [], overrides: [] };
+      else if (typeof raw === "object" && !Array.isArray(raw)) {
+        patch.recur_exceptions = raw;
+      } else {
+        patch.recur_exceptions = { exdates: [], overrides: [] };
+      }
     }
     if (body.remindAt !== undefined) {
       patch.remind_at = body.remindAt
@@ -244,10 +271,12 @@ export async function PATCH(request, { params }) {
     if (nextKind !== "insight") {
       listingStatus = "draft";
       patch.cover_url = "";
+      patch.cover_thumb_url = "";
       patch.parent_uuid = null;
     } else if (isChapter) {
       // 章节无封面
       patch.cover_url = "";
+      patch.cover_thumb_url = "";
     }
     patch.listing_status = listingStatus;
     if (listingStatus === "listed" && !cur.listed_at) {
@@ -280,11 +309,31 @@ export async function PATCH(request, { params }) {
       return NextResponse.json({ error: "请填写标题或正文" }, { status: 400 });
     }
 
-    const rows = await restPatch(
-      `/notes?id=eq.${encodeURIComponent(id)}&owner_id=eq.${user.id}`,
-      patch,
-      { accessToken: token },
-    );
+    let rows;
+    try {
+      rows = await restPatch(
+        `/notes?id=eq.${encodeURIComponent(id)}&owner_id=eq.${user.id}`,
+        patch,
+        { accessToken: token },
+      );
+    } catch (e) {
+      const msg = String(e?.message || e || "");
+      if (
+        patch.cover_thumb_url != null &&
+        (/cover_thumb_url/i.test(msg) ||
+          e?.code === "42703" ||
+          e?.code === "PGRST204")
+      ) {
+        const { cover_thumb_url: _t, ...rest } = patch;
+        rows = await restPatch(
+          `/notes?id=eq.${encodeURIComponent(id)}&owner_id=eq.${user.id}`,
+          rest,
+          { accessToken: token },
+        );
+      } else {
+        throw e;
+      }
+    }
     const saved = Array.isArray(rows) ? rows[0] : rows;
 
     if (listingStatus === "listed") {

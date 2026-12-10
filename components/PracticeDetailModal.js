@@ -3,15 +3,17 @@
 import { useState } from "react";
 import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, formatWhen } from "../lib/format";
+import { isRecurringFreq } from "../lib/note-recur";
 import {
-  isRecurringFreq,
-  nextOccurrenceAfter,
-  remindAtFromOffset,
-} from "../lib/note-recur";
+  truncatedBefore,
+  withExdate,
+} from "../lib/recur-exceptions";
+import AppConfirmDialog from "./AppConfirmDialog";
+import PracticeScopeDialog from "./PracticeScopeDialog";
 import QuillBodyView from "./QuillBodyView";
 
 /**
- * 践行详情弹层：编辑 / 删除；重复系列可选「仅此次」或「全部重复」。
+ * 践行详情弹层：编辑 / 删除；重复系列用统一作用域弹窗。
  * detail: { note, occurrenceAt? } | null
  */
 export default function PracticeDetailModal({
@@ -21,7 +23,7 @@ export default function PracticeDetailModal({
   onChanged,
   toast,
 }) {
-  const [deleteAsk, setDeleteAsk] = useState(null);
+  const [deleteMode, setDeleteMode] = useState(null); // 'simple' | 'scope'
   const [busy, setBusy] = useState(false);
   const [modalBusy, setModalBusy] = useState("");
 
@@ -29,6 +31,7 @@ export default function PracticeDetailModal({
 
   const note = detail.note;
   const occurrenceAt = detail.occurrenceAt || null;
+  const title = displayTitle(note.title, note.body, "践行", note.format);
 
   async function withBusy(message, fn) {
     setModalBusy(message);
@@ -45,47 +48,55 @@ export default function PracticeDetailModal({
   function askDelete() {
     const recurring =
       Boolean(note.scheduleAt) && isRecurringFreq(note.recurFreq);
-    if (!recurring) {
-      const title = displayTitle(note.title, note.body, "践行", note.format);
-      if (!window.confirm(`确认删除「${title}」？`)) return;
-      runDelete("all");
-      return;
-    }
-    setDeleteAsk(true);
+    setDeleteMode(recurring ? "scope" : "simple");
   }
 
-  async function runDelete(mode) {
-    setDeleteAsk(null);
+  async function runDelete(delMode) {
+    setDeleteMode(null);
     try {
-      await withBusy(
-        mode === "one" ? "正在跳过此次…" : "正在删除…",
-        async () => {
-          if (mode === "one") {
-            const after = occurrenceAt
-              ? new Date(occurrenceAt)
-              : new Date(note.scheduleAt);
-            const next = nextOccurrenceAfter(note, after);
-            if (!next) {
-              await deleteNote(note.id);
-            } else {
-              const offset = Number(note.remindOffsetMin ?? 0);
-              const remind = remindAtFromOffset(next, offset);
-              await updateNote(note.id, {
-                scheduleAt: next.toISOString(),
-                remindAt: remind ? remind.toISOString() : null,
-              });
-            }
-            toast?.(next ? "已跳过此次" : "已删除");
-          } else {
+      await withBusy("正在删除…", async () => {
+        const at = occurrenceAt
+          ? new Date(occurrenceAt)
+          : new Date(note.scheduleAt);
+        if (delMode === "all" || !isRecurringFreq(note.recurFreq)) {
+          await deleteNote(note.id);
+        } else if (delMode === "one") {
+          await updateNote(note.id, {
+            recurExceptions: withExdate(note.recurExceptions, at),
+          });
+        } else if (delMode === "following") {
+          const untilDay = new Date(
+            at.getFullYear(),
+            at.getMonth(),
+            at.getDate() - 1,
+            23,
+            59,
+            59,
+            999,
+          );
+          const start = note.scheduleAt ? new Date(note.scheduleAt) : null;
+          if (start && start.getTime() >= at.getTime()) {
             await deleteNote(note.id);
-            toast?.("已删除");
+          } else {
+            await updateNote(note.id, {
+              recurUntil: untilDay.toISOString(),
+              recurCount: null,
+              recurExceptions: truncatedBefore(note.recurExceptions, at),
+            });
           }
-          onClose?.();
-        },
-      );
+        }
+        toast?.("已删除");
+        onClose?.();
+      });
     } catch (e) {
       toast?.(e.message || "删除失败");
     }
+  }
+
+  function mapScopeToDelMode(scope) {
+    if (scope === "thisOnly") return "one";
+    if (scope === "thisAndFollowing") return "following";
+    return "all";
   }
 
   return (
@@ -102,96 +113,75 @@ export default function PracticeDetailModal({
       <div
         className="memo-modal-backdrop"
         role="presentation"
-        onClick={() => (deleteAsk ? setDeleteAsk(null) : onClose?.())}
+        onClick={() => onClose?.()}
       >
         <div
           className="memo-modal"
           role="dialog"
           aria-modal="true"
           onClick={(e) => e.stopPropagation()}
-          style={deleteAsk ? { maxWidth: 360 } : undefined}
         >
-          {deleteAsk ? (
-            <>
-              <h2 className="memo-modal-title">删除重复践行</h2>
-              <p className="memo-modal-meta" style={{ marginBottom: 12 }}>
-                「
-                {displayTitle(note.title, note.body, "践行", note.format)}
-                」是重复系列，要删除哪一种？
-              </p>
-              <div className="memo-modal-bar" style={{ borderTop: 0 }}>
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => setDeleteAsk(null)}
-                >
-                  取消
-                </button>
-                <div style={{ flex: 1 }} />
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={busy}
-                  onClick={() => runDelete("one")}
-                >
-                  仅此次
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={busy}
-                  onClick={() => runDelete("all")}
-                >
-                  全部重复
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="memo-modal-bar">
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => onClose?.()}
-                >
-                  关闭
-                </button>
-                <div style={{ flex: 1 }} />
-                <button
-                  type="button"
-                  className="btn ghost"
-                  onClick={() => {
-                    onClose?.();
-                    onEdit?.(note);
-                  }}
-                >
-                  编辑
-                </button>
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={busy}
-                  onClick={askDelete}
-                >
-                  删除
-                </button>
-              </div>
-              <h2 className="memo-modal-title">
-                {String(note.title || "").trim() ||
-                  displayTitle(note.title, note.body, "践行", note.format)}
-              </h2>
-              <div className="memo-modal-meta">
-                {occurrenceAt || note.scheduleAt
-                  ? `排期 ${formatWhen(occurrenceAt || note.scheduleAt)}`
-                  : `添加时间 ${formatWhen(note.createdAt || note.updatedAt)}`}
-              </div>
-              <div className="memo-modal-body">
-                <QuillBodyView body={note.body} format={note.format} />
-              </div>
-            </>
-          )}
+          <div className="memo-modal-bar">
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => onClose?.()}
+            >
+              关闭
+            </button>
+            <div style={{ flex: 1 }} />
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => {
+                onClose?.();
+                onEdit?.(note);
+              }}
+            >
+              编辑
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={busy}
+              onClick={askDelete}
+            >
+              删除
+            </button>
+          </div>
+          <h2 className="memo-modal-title">
+            {String(note.title || "").trim() || title}
+          </h2>
+          <div className="memo-modal-meta">
+            {occurrenceAt || note.scheduleAt
+              ? `排期 ${formatWhen(occurrenceAt || note.scheduleAt)}`
+              : `添加时间 ${formatWhen(note.createdAt || note.updatedAt)}`}
+          </div>
+          <div className="memo-modal-body">
+            <QuillBodyView body={note.body} format={note.format} />
+          </div>
         </div>
       </div>
+
+      <AppConfirmDialog
+        open={deleteMode === "simple"}
+        title="确定要删除吗？"
+        message={`删除「${title}」后将无法恢复。`}
+        confirmLabel="确定"
+        tone="danger"
+        busy={busy}
+        onCancel={() => setDeleteMode(null)}
+        onConfirm={() => runDelete("all")}
+      />
+
+      <PracticeScopeDialog
+        open={deleteMode === "scope"}
+        title="删除重复践行"
+        message={`「${title}」是重复系列，要删除哪一种？`}
+        busy={busy}
+        onCancel={() => setDeleteMode(null)}
+        onPick={(scope) => runDelete(mapScopeToDelMode(scope))}
+      />
     </>
   );
 }

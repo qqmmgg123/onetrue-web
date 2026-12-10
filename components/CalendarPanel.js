@@ -15,13 +15,28 @@ import {
   occKey,
   resolveCalendarSnap,
 } from "../lib/calendar-layout";
+import {
+  collectAllDayEvents,
+  layoutAllDayEvents,
+} from "../lib/all-day-layout";
 import { displayTitle, formatWhen } from "../lib/format";
 import { expandOccurrences } from "../lib/note-recur";
+import { occurrenceDisplaySpan } from "../lib/recur-exceptions";
 
 const HOUR_START = 0;
 const HOUR_END = 23;
 const ROW_H = 48;
+const ALL_DAY_LANE_H = 22;
+const ALL_DAY_COLLAPSED = 2;
 const WD = ["一", "二", "三", "四", "五", "六", "日"];
+
+function isTimedSameDay(note, at) {
+  const span = occurrenceDisplaySpan(note, at);
+  if (span.allDay) return false;
+  const startD = dateOnly(span.start);
+  const endD = dateOnly(new Date(span.end.getTime() - 1));
+  return endD.getTime() <= startD.getTime();
+}
 
 export function dateOnly(d) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -127,7 +142,11 @@ function EventChip({
   const { data, startMin, endMin, leftFrac, widthFrac } = laid;
   const { note, at } = data;
   const top = (startMin / 60 - HOUR_START) * ROW_H;
-  const height = Math.max(22, ((endMin - startMin) / 60) * ROW_H - 4);
+  const maxH = (HOUR_END - HOUR_START + 1) * ROW_H;
+  const height = Math.min(
+    maxH,
+    Math.max(22, ((endMin - startMin) / 60) * ROW_H - 4),
+  );
   const gutter = CAL_EVENT_GUTTER_PX;
 
   const style = {
@@ -161,6 +180,8 @@ function EventChip({
 
 function DayColumn({
   day,
+  today,
+  now,
   events,
   preview,
   dragOccKey,
@@ -174,12 +195,24 @@ function DayColumn({
 }) {
   const hours = [];
   for (let h = HOUR_START; h <= HOUR_END; h++) hours.push(h);
+  const maxH = hours.length * ROW_H;
 
-  const visible = (events || []).filter(
-    ({ at }) => at.getHours() >= HOUR_START && at.getHours() <= HOUR_END,
-  );
+  const visible = (events || []).filter(({ note, at }) => {
+    if (!isTimedSameDay(note, at)) return false;
+    const span = occurrenceDisplaySpan(note, at);
+    const h = span.start.getHours();
+    return h >= HOUR_START && h <= HOUR_END;
+  });
   const laid = layoutCalendarEvents(visible, {
-    startMinuteOf: (e) => e.at.getHours() * 60 + e.at.getMinutes(),
+    startMinuteOf: (e) => {
+      const span = occurrenceDisplaySpan(e.note, e.at);
+      return span.start.getHours() * 60 + span.start.getMinutes();
+    },
+    durationMinuteOf: (e) => {
+      const span = occurrenceDisplaySpan(e.note, e.at);
+      const mins = Math.round((span.end - span.start) / 60000);
+      return Math.max(15, Math.min(24 * 60, mins || 60));
+    },
   });
 
   const showPreview =
@@ -188,8 +221,16 @@ function DayColumn({
     ? (preview.startMin / 60 - HOUR_START) * ROW_H
     : 0;
   const previewH = showPreview
-    ? Math.max(22, ((preview.durationMin || 60) / 60) * ROW_H - 4)
+    ? Math.min(
+        maxH,
+        Math.max(22, ((preview.durationMin || 60) / 60) * ROW_H - 4),
+      )
     : 0;
+
+  const isToday = sameDay(day, today);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const showNow =
+    isToday && nowMin >= HOUR_START * 60 && nowMin <= HOUR_END * 60 + 59;
 
   return (
     <div className="cal-day-col" data-day={day.toISOString()}>
@@ -231,6 +272,16 @@ function DayColumn({
           {preview.title}
         </div>
       ) : null}
+      {showNow ? (
+        <div
+          className="cal-now-line"
+          style={{ top: (nowMin / 60 - HOUR_START) * ROW_H - 4 }}
+          aria-hidden
+        >
+          <i className="cal-now-dot" />
+          <span className="cal-now-bar" />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -258,6 +309,7 @@ function WeekTimeline({
   days,
   selected,
   today,
+  notes = [],
   byDay,
   onSelectDay,
   onTapSlot,
@@ -271,6 +323,43 @@ function WeekTimeline({
   const bodyRef = useRef(null);
   const dragRef = useRef(null);
   const [preview, setPreview] = useState(null);
+  const [allDayExpanded, setAllDayExpanded] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // 宽屏周历 ↔ 窄屏三日切换时收起，避免 lane 错位
+  useEffect(() => {
+    setAllDayExpanded(false);
+  }, [days.length, days[0]?.getTime?.()]);
+
+  const allDayEvents = useMemo(
+    () => collectAllDayEvents(notes, days),
+    [notes, days],
+  );
+  const allDayLaid = useMemo(
+    () =>
+      layoutAllDayEvents(
+        allDayEvents,
+        days,
+        allDayExpanded ? null : ALL_DAY_COLLAPSED,
+      ),
+    [allDayEvents, days, allDayExpanded],
+  );
+  const canToggleAllDay =
+    allDayLaid.totalLanes > ALL_DAY_COLLAPSED || allDayExpanded;
+  const showOverflow =
+    !allDayExpanded && allDayLaid.overflowByDay.some((n) => n > 0);
+  const laneCount = allDayExpanded
+    ? allDayLaid.totalLanes
+    : Math.min(ALL_DAY_COLLAPSED, allDayLaid.totalLanes);
+  const allDayContentH =
+    allDayEvents.length === 0 && !canToggleAllDay
+      ? 0
+      : Math.max(laneCount, 1) * ALL_DAY_LANE_H + (showOverflow ? 16 : 0) + 4;
 
   const snapFromPointer = useCallback((clientX, clientY) => {
     const cols = bodyRef.current?.querySelectorAll(".cal-day-col[data-day]");
@@ -399,6 +488,72 @@ function WeekTimeline({
           );
         })}
       </div>
+      {allDayContentH > 0 ? (
+        <div
+          className={`cal-all-day${allDayExpanded ? " expanded" : ""}`}
+          style={{ ["--cal-cols"]: days.length }}
+        >
+          <div className="cal-gutter cal-all-day-toggle">
+            {canToggleAllDay ? (
+              <button
+                type="button"
+                className="cal-all-day-chevron"
+                aria-label={allDayExpanded ? "收起全天" : "展开全天"}
+                onClick={() => setAllDayExpanded((v) => !v)}
+              >
+                {allDayExpanded ? "▴" : "▾"}
+              </button>
+            ) : null}
+          </div>
+          <div
+            className="cal-all-day-grid"
+            style={
+              allDayExpanded ? undefined : { height: allDayContentH }
+            }
+          >
+            {allDayLaid.visible.map((item) => {
+              const colSpan = item.endCol - item.startCol + 1;
+              return (
+                <button
+                  key={`${item.event.note.id}-${item.event.seriesAt.getTime()}-${item.lane}`}
+                  type="button"
+                  className="cal-all-day-bar"
+                  style={{
+                    gridColumn: `${item.startCol + 1} / span ${colSpan}`,
+                    gridRow: item.lane + 1,
+                  }}
+                  title={item.event.title}
+                  onClick={() =>
+                    onTapNote?.(item.event.note, item.event.seriesAt)
+                  }
+                >
+                  {item.event.title}
+                </button>
+              );
+            })}
+            {showOverflow
+              ? days.map((d, i) => {
+                  const n = allDayLaid.overflowByDay[i] || 0;
+                  if (n <= 0) return null;
+                  return (
+                    <button
+                      key={`more-${dateKey(d)}`}
+                      type="button"
+                      className="cal-all-day-more"
+                      style={{
+                        gridColumn: i + 1,
+                        gridRow: laneCount + 1,
+                      }}
+                      onClick={() => setAllDayExpanded(true)}
+                    >
+                      另外 {n} 项
+                    </button>
+                  );
+                })
+              : null}
+          </div>
+        </div>
+      ) : null}
       <div className="cal-timeline-scroll">
         <div
           className="cal-timeline-body"
@@ -416,6 +571,8 @@ function WeekTimeline({
             <DayColumn
               key={dateKey(d)}
               day={d}
+              today={today}
+              now={now}
               events={byDay[dateKey(d)] || []}
               preview={preview}
               dragOccKey={dragOccKey}
@@ -754,6 +911,7 @@ export default function CalendarPanel({
         days={viewDays}
         selected={selected}
         today={today}
+        notes={notes}
         byDay={byDay}
         onSelectDay={setSelected}
         onTapSlot={onTapSlot}

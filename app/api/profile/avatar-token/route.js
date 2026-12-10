@@ -11,7 +11,7 @@ import {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** 浏览器直传七牛用的凭证 */
+/** 浏览器直传七牛头像凭证（单图；列表缩略用 CDN imageView） */
 export async function POST(request) {
   if (!hasServerSupabase()) {
     return NextResponse.json({ error: "未配置 Supabase" }, { status: 503 });
