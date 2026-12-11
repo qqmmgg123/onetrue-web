@@ -1,0 +1,15 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.tihu.life"
+        }
+      ],
+      "destination": "https://tihu.life/:path*",
+      "statusCode": 301
+    }
+  ]
+}
