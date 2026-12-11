@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DEFAULT_APP_DOWNLOAD_URL } from "../lib/site";
+import {
+  DEFAULT_APP_DOWNLOAD_URL,
+  rewriteAppMediaUrl,
+} from "../lib/site";
 
 function isWeChatUA(ua = "") {
   return /MicroMessenger/i.test(ua);
@@ -64,7 +67,8 @@ export default function DownloadAppPage({
     (async () => {
       for (const url of urls) {
         try {
-          const res = await fetch(url, { cache: "no-store" });
+          const bust = `${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`;
+          const res = await fetch(bust, { cache: "no-store" });
           if (!res.ok) continue;
           const json = await res.json();
           if (!alive) return;
@@ -76,7 +80,9 @@ export default function DownloadAppPage({
               json.publishedAt || json.updatedAt || json.updated_at || json.time || "",
             ).trim(),
             size: String(json.size || json.apkSize || "").trim(),
-            apkUrl: String(json.apkUrl || json.apk_url || "").trim(),
+            apkUrl: rewriteAppMediaUrl(
+              String(json.apkUrl || json.apk_url || "").trim(),
+            ),
           });
           return;
         } catch (_) {
@@ -93,12 +99,9 @@ export default function DownloadAppPage({
   const onAndroid = useMemo(() => isAndroidUA(ua), [ua]);
   const onMobile = useMemo(() => isMobileUA(ua), [ua]);
 
-  const downloadHref = (
-    meta?.apkUrl ||
-    apkUrl ||
-    DEFAULT_APP_DOWNLOAD_URL ||
-    ""
-  ).trim();
+  const downloadHref = rewriteAppMediaUrl(
+    meta?.apkUrl || apkUrl || DEFAULT_APP_DOWNLOAD_URL || "",
+  );
   const qrTarget = selfUrl || pageUrl || downloadHref;
   const canInstall = Boolean(downloadHref);
 

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 重复践行作用域：此活动 / 此活动及后续 / 所有活动。
+ * 周期践行作用域：此活动 / 此活动及后续 / 所有活动。
  * onPick(scope: 'thisOnly' | 'thisAndFollowing' | 'all')
  */
 export default function PracticeScopeDialog({
@@ -54,7 +54,7 @@ export default function PracticeScopeDialog({
             onClick={() => onPick?.("all")}
           >
             <strong>所有活动</strong>
-            <span>整个重复系列</span>
+            <span>整个周期系列</span>
           </button>
         </div>
         <button

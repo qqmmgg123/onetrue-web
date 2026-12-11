@@ -28,7 +28,7 @@ npm run dev
 本机开发可把 `.env.local` 的 `SUPABASE_URL` 设为已部署网关：
 
 ```
-SUPABASE_URL=http://otrue.top/api/sb
+SUPABASE_URL=https://tihu.life/api/sb
 ```
 
 改完后需重启 `pnpm dev`。**EdgeOne 线上环境必须用真实 Supabase URL**，不能填自己的 `/api/sb`（会环）。
@@ -38,9 +38,9 @@ SUPABASE_URL=http://otrue.top/api/sb
 `supabase/env.local` 中：
 
 ```
-SUPABASE_URL=http://otrue.top/api/sb
+SUPABASE_URL=https://tihu.life/api/sb
 SUPABASE_ANON_KEY=（anon）
-SHARE_WEB_BASE=http://otrue.top
+SHARE_WEB_BASE=https://tihu.life
 ```
 
 然后 `.\build_apk.ps1`。国内无需再为 Supabase 开代理。

@@ -17,7 +17,7 @@ import { noteDraftAi, visionUnderstand } from "../lib/api";
 import VoiceMicButton from "./VoiceMicButton";
 
 const WELCOME =
-  "我可以帮你改上方这篇：润色、排版、改形态/提醒/重复/上架…\n点右上角可开新对话；历史可切换，只属于这篇笔记。\n\n【说明】回复可能由 AI 生成，仅供参考，请自行审核后再发布。";
+  "我可以帮你改上方这篇：润色、排版、改形态/提醒/周期/上架…\n点右上角可开新对话；历史可切换，只属于这篇笔记。\n\n【说明】回复可能由 AI 生成，仅供参考，请自行审核后再发布。";
 
 function legacyKey(refKey) {
   return `tihu.noteAi.v1.${refKey || "draft"}`;

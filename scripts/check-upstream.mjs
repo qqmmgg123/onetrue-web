@@ -1,7 +1,7 @@
 /** 本机探测：直连 Supabase vs 经 EdgeOne /api/sb */
 const anon = process.env.SUPABASE_ANON_KEY || "";
 const direct = "https://aswbaolzgifcknnsryar.supabase.co";
-const via = "http://otrue.top/api/sb";
+const via = "https://tihu.life/api/sb";
 
 async function probe(label, base) {
   const url = `${base}/rest/v1/notes?select=id&limit=1`;
@@ -25,4 +25,4 @@ async function probe(label, base) {
 }
 
 await probe("direct supabase.co", direct);
-await probe("via otrue.top/api/sb", via);
+await probe("via tihu.life/api/sb", via);

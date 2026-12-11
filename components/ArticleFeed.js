@@ -30,11 +30,7 @@ export default function ArticleFeed({
         const author = profiles?.[a.ownerId];
         const title = displayTitle(a.title, a.body);
         const coverRaw = String(a.coverUrl || a.coverThumbUrl || "").trim();
-        const coverSrc = coverRaw
-          ? a.coverThumbUrl && !a.coverUrl
-            ? mediaDisplayUrl(a.coverThumbUrl)
-            : coverListUrl(a.coverUrl || a.coverThumbUrl)
-          : "";
+        const coverSrc = coverRaw ? coverListUrl(coverRaw) : "";
         const footTime = footTimeOf?.(a) || a.listedAt;
         return (
           <div

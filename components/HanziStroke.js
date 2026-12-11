@@ -17,8 +17,8 @@ function loadHanziWriter() {
       return;
     }
     const s = document.createElement("script");
-    s.src =
-      "https://cdn.jsdelivr.net/npm/hanzi-writer@3.7.3/dist/hanzi-writer.min.js";
+    // 同源静态资源，避免国内直连 jsDelivr
+    s.src = "/vendor/hanzi-writer.min.js";
     s.async = true;
     s.dataset.hanziWriter = "1";
     s.onload = () => resolve(window.HanziWriter);
@@ -26,6 +26,17 @@ function loadHanziWriter() {
     document.head.appendChild(s);
   });
   return hanziWriterPromise;
+}
+
+function charDataLoader(char, onComplete) {
+  const enc = encodeURIComponent(char);
+  fetch(`/api/hanzi/${enc}`, { credentials: "omit" })
+    .then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then((data) => onComplete(data))
+    .catch(() => onComplete(null));
 }
 
 /**
@@ -67,6 +78,7 @@ export default function HanziStroke({
           strokeColor: "#222",
           outlineColor: "#ddd",
           drawingWidth: 20,
+          charDataLoader,
         });
         writerRef.current = writer;
         if (autoPlay) writer.animateCharacter();

@@ -498,7 +498,7 @@ function WeekTimeline({
               <button
                 type="button"
                 className="cal-all-day-chevron"
-                aria-label={allDayExpanded ? "收起全天" : "展开全天"}
+                aria-label={allDayExpanded ? "收起跨天" : "展开跨天"}
                 onClick={() => setAllDayExpanded((v) => !v)}
               >
                 {allDayExpanded ? "▴" : "▾"}

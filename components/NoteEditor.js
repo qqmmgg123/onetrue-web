@@ -713,8 +713,8 @@ const NoteEditor = forwardRef(function NoteEditor(
     ) {
       const scopeName = (title || "").trim() || kindNoun(kind);
       editScope = await askPracticeScope(
-        "保存重复践行",
-        `「${scopeName}」是重复系列，要保存到哪一种？`,
+        "保存周期践行",
+        `「${scopeName}」是周期系列，要保存到哪一种？`,
       );
       if (!editScope) return note;
     }
@@ -1152,7 +1152,7 @@ const NoteEditor = forwardRef(function NoteEditor(
                   }
                 }}
               />
-              <span>全天</span>
+              <span>跨天</span>
             </label>
             <div className="field">
               <label>{allDay ? "起止日期" : "日期与时间"}</label>
@@ -1170,7 +1170,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             </div>
 
             <div className="field">
-              <label>重复</label>
+              <label>周期</label>
               <div className="chip-row">
                 {[
                   [kRecurOnce, "一次性"],
@@ -1226,7 +1226,7 @@ const NoteEditor = forwardRef(function NoteEditor(
                   {[
                     ["never", "永不"],
                     ["until", "结束日期"],
-                    ["count", "重复次数"],
+                    ["count", "周期次数"],
                   ].map(([id, label]) => (
                     <button
                       key={id}
@@ -1404,15 +1404,15 @@ const NoteEditor = forwardRef(function NoteEditor(
 
       <PracticeScopeDialog
         open={deleteAsk === "scope"}
-        title="删除重复践行"
-        message={`「${(title || "").trim() || kindNoun(kind)}」是重复系列，要删除哪一种？`}
+        title="删除周期践行"
+        message={`「${(title || "").trim() || kindNoun(kind)}」是周期系列，要删除哪一种？`}
         onCancel={() => setDeleteAsk(null)}
         onPick={(scope) => runConfirmedDelete(mapScopeToDelMode(scope))}
       />
 
       <PracticeScopeDialog
         open={Boolean(scopeAsk)}
-        title={scopeAsk?.title || "保存重复践行"}
+        title={scopeAsk?.title || "保存周期践行"}
         message={scopeAsk?.message}
         onCancel={() => {
           scopeAsk?.resolve?.(null);

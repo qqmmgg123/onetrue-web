@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { mediaDisplayUrl } from "../lib/media-url";
+import { bodyDisplayUrl, bodyListUrl, mediaDisplayUrl } from "../lib/media-url";
 import { bodyToPinyinHtml } from "../lib/pinyin-ruby";
 import {
   deltaOpsFromBody,
@@ -9,15 +9,18 @@ import {
   plainTextFromBody,
 } from "../lib/quill-body";
 
-function rewriteHttpImages(root) {
+function rewriteBodyImages(root, listMode) {
   if (!root || typeof window === "undefined") return;
-  if (window.location.protocol !== "https:") return;
-  root.querySelectorAll('img[src^="http://"]').forEach((img) => {
-    const abs = img.getAttribute("src") || "";
-    if (!abs) return;
+  root.querySelectorAll("img[src]").forEach((img) => {
+    const abs = img.dataset.rawSrc || img.getAttribute("src") || "";
+    if (!abs || abs.startsWith("data:")) return;
     if (!img.dataset.rawSrc) img.dataset.rawSrc = abs;
-    const proxied = mediaDisplayUrl(abs);
-    if (proxied && proxied !== abs) img.setAttribute("src", proxied);
+    const next = listMode ? bodyListUrl(abs) : bodyDisplayUrl(abs);
+    const fallback = mediaDisplayUrl(abs);
+    const target = next || fallback;
+    if (target && target !== img.getAttribute("src")) {
+      img.setAttribute("src", target);
+    }
   });
 }
 
@@ -30,6 +33,7 @@ export default function QuillBodyView({
   emptyText = "（正文为空）",
   className = "",
   showPinyin = false,
+  listMode = false,
 }) {
   const hostRef = useRef(null);
   const quillRef = useRef(null);
@@ -70,7 +74,7 @@ export default function QuillBodyView({
       );
       requestAnimationFrame(() => {
         if (cancelled) return;
-        rewriteHttpImages(quillRef.current?.root || hostRef.current);
+        rewriteBodyImages(quillRef.current?.root || hostRef.current, listMode);
       });
     })();
 
@@ -78,7 +82,7 @@ export default function QuillBodyView({
       cancelled = true;
       quillRef.current = null;
     };
-  }, [body, format, plain, showPinyin]);
+  }, [body, format, plain, showPinyin, listMode]);
 
   if (!plain.trim()) {
     if (!emptyText) return null;

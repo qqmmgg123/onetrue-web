@@ -14,7 +14,7 @@ import {
   upsertMyRead,
 } from "../lib/api";
 import { displayTitle, formatWhen } from "../lib/format";
-import { mediaDisplayUrl } from "../lib/media-url";
+import { coverDisplayUrl, mediaDisplayUrl } from "../lib/media-url";
 import { upsertArticleReadLocal } from "../lib/recent-reads";
 import { articleSharePath } from "../lib/site";
 import { useAuth } from "./AuthProvider";
@@ -186,15 +186,15 @@ export default function ArticleReader({
         <div className="reader-cover">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={mediaDisplayUrl(cover)}
+            src={coverDisplayUrl(cover)}
             alt=""
             onError={(e) => {
               const thumb = String(article.coverThumbUrl || "").trim();
               const full = String(article.coverUrl || "").trim();
               const alt = full && cover !== full ? full : thumb && cover !== thumb ? thumb : "";
-              if (alt && e.currentTarget.src !== mediaDisplayUrl(alt)) {
+              if (alt && e.currentTarget.src !== coverDisplayUrl(alt)) {
                 e.currentTarget.onerror = null;
-                e.currentTarget.src = mediaDisplayUrl(alt);
+                e.currentTarget.src = coverDisplayUrl(alt) || mediaDisplayUrl(alt);
                 return;
               }
               e.currentTarget.closest(".reader-cover")?.remove();

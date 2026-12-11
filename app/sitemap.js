@@ -4,7 +4,7 @@ import { articleSharePath, siteOrigin } from "../lib/site";
 export const revalidate = 300;
 
 export default async function sitemap() {
-  const origin = siteOrigin() || "https://otrue.top";
+  const origin = siteOrigin() || "https://tihu.life";
   const entries = [
     {
       url: origin,

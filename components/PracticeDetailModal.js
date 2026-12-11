@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, formatWhen } from "../lib/format";
+import { formatAllDayRange } from "../lib/practice-list";
+import { occurrenceDisplaySpan } from "../lib/recur-exceptions";
 import { isRecurringFreq } from "../lib/note-recur";
 import {
   truncatedBefore,
@@ -153,9 +155,17 @@ export default function PracticeDetailModal({
             {String(note.title || "").trim() || title}
           </h2>
           <div className="memo-modal-meta">
-            {occurrenceAt || note.scheduleAt
-              ? `排期 ${formatWhen(occurrenceAt || note.scheduleAt)}`
-              : `添加时间 ${formatWhen(note.createdAt || note.updatedAt)}`}
+            {(() => {
+              const seriesAt = occurrenceAt || note.scheduleAt;
+              if (!seriesAt) {
+                return `添加时间 ${formatWhen(note.createdAt || note.updatedAt)}`;
+              }
+              const span = occurrenceDisplaySpan(note, seriesAt);
+              if (span.allDay) {
+                return `排期 ${formatAllDayRange(span.start, span.end)}`;
+              }
+              return `排期 ${formatWhen(seriesAt)}`;
+            })()}
           </div>
           <div className="memo-modal-body">
             <QuillBodyView body={note.body} format={note.format} />
@@ -176,8 +186,8 @@ export default function PracticeDetailModal({
 
       <PracticeScopeDialog
         open={deleteMode === "scope"}
-        title="删除重复践行"
-        message={`「${title}」是重复系列，要删除哪一种？`}
+        title="删除周期践行"
+        message={`「${title}」是周期系列，要删除哪一种？`}
         busy={busy}
         onCancel={() => setDeleteMode(null)}
         onPick={(scope) => runDelete(mapScopeToDelMode(scope))}

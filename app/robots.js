@@ -1,7 +1,7 @@
 import { siteOrigin } from "../lib/site";
 
 export default function robots() {
-  const origin = siteOrigin() || "https://otrue.top";
+  const origin = siteOrigin() || "https://tihu.life";
   return {
     rules: {
       userAgent: "*",

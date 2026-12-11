@@ -251,7 +251,7 @@ export default function MemoPanel({
         await updateNote(n.id, {
           completedAt: new Date().toISOString(),
         });
-        toast?.("已结束重复");
+        toast?.("已结束周期");
       });
     } catch (e) {
       toast?.(e.message || "操作失败");
@@ -377,7 +377,7 @@ export default function MemoPanel({
                             endSeries(n);
                           }}
                         >
-                          结束重复
+                          结束周期
                         </button>
                       ) : null}
                       <button
@@ -455,7 +455,7 @@ export default function MemoPanel({
       <AppConfirmDialog
         open={deleteAsk?.mode === "simple" || deleteAsk?.mode === "endSeries"}
         title={
-          deleteAsk?.mode === "endSeries" ? "结束重复？" : "确定要删除吗？"
+          deleteAsk?.mode === "endSeries" ? "结束周期？" : "确定要删除吗？"
         }
         message={
           deleteAsk
@@ -474,7 +474,7 @@ export default function MemoPanel({
                 )}」后将无法恢复。`
             : ""
         }
-        confirmLabel={deleteAsk?.mode === "endSeries" ? "结束重复" : "确定"}
+        confirmLabel={deleteAsk?.mode === "endSeries" ? "结束周期" : "确定"}
         tone={deleteAsk?.mode === "endSeries" ? "neutral" : "danger"}
         busy={Boolean(modalBusy)}
         onCancel={() => setDeleteAsk(null)}
@@ -489,7 +489,7 @@ export default function MemoPanel({
 
       <PracticeScopeDialog
         open={deleteAsk?.mode === "scope"}
-        title="删除重复践行"
+        title="删除周期践行"
         message={
           deleteAsk
             ? `「${displayTitle(
@@ -497,7 +497,7 @@ export default function MemoPanel({
                 deleteAsk.note.body,
                 "践行",
                 deleteAsk.note.format,
-              )}」是重复系列，要删除哪一种？`
+              )}」是周期系列，要删除哪一种？`
             : ""
         }
         busy={Boolean(modalBusy)}
