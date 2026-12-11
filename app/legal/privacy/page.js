@@ -2,7 +2,7 @@ import LegalDoc from "../../../components/LegalDoc";
 import { PRIVACY_SECTIONS, PRIVACY_TITLE } from "../../../lib/legal-content";
 
 export const metadata = {
-  title: `${PRIVACY_TITLE} · 醍醐`,
+  title: PRIVACY_TITLE,
 };
 
 export default function PrivacyPage() {

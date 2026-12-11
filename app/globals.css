@@ -339,26 +339,10 @@ button {
   line-height: 1.2;
 }
 
+/* 记持：与其它一级菜单同色描边加号，不再用黑底白加 */
 .side-nav-btn.side-nav-create {
-  font-weight: 600;
-}
-
-.side-nav-create-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: #111;
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.side-nav-create-icon svg.nav-icon {
-  width: 18px;
-  height: 18px;
-  fill: currentColor;
+  font-weight: 500;
+  color: var(--ink);
 }
 
 .create-menu-backdrop {
@@ -763,7 +747,7 @@ button.hub-row {
 .main-head {
   height: 52px;
   padding: 0 20px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -775,6 +759,78 @@ button.hub-row {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+}
+
+/* 二级菜单：顶栏 Tab（对齐 App TabBar / 小红书风格，黑白灰） */
+.page-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  padding: 0 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: none;
+  flex-shrink: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.page-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.page-tab {
+  position: relative;
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  padding: 10px 16px 12px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+.page-tab:hover {
+  color: var(--ink);
+}
+
+.page-tab.active {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.page-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.main-head .icon-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.main-head .icon-btn svg.nav-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.side-section-spacer {
+  flex: 1;
+  min-height: 0;
 }
 
 .compose-crumbs {

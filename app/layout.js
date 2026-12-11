@@ -1,9 +1,7 @@
 import "./globals.css";
+import { rootMetadata, resolveOrigin, siteJsonLd } from "../lib/seo";
 
-export const metadata = {
-  title: "醍醐",
-  description: "笔记 · 市集 · 关注 — 黑白灰简约 Web",
-};
+export const metadata = rootMetadata();
 
 export const viewport = {
   width: "device-width",
@@ -13,9 +11,14 @@ export const viewport = {
 };
 
 export default function RootLayout({ children }) {
+  const jsonLd = siteJsonLd(resolveOrigin());
   return (
     <html lang="zh-CN">
       <body>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
         <div className="app-root">{children}</div>
       </body>
     </html>

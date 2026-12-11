@@ -1,4 +1,5 @@
 import DownloadAppPage from "../../components/DownloadAppPage";
+import { downloadPageMetadata } from "../../lib/seo";
 import {
   appDownloadHint,
   appDownloadUrl,
@@ -6,10 +7,7 @@ import {
   siteOrigin,
 } from "../../lib/site";
 
-export const metadata = {
-  title: "下载醍醐 App",
-  description: "下载并安装醍醐 Android 客户端",
-};
+export const metadata = downloadPageMetadata();
 
 export default function DownloadPage() {
   const apkUrl = appDownloadUrl();

@@ -5,7 +5,7 @@ export default function robots() {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/", "/a/"],
+      allow: ["/", "/a/", "/download", "/legal/"],
       disallow: ["/api/"],
     },
     sitemap: `${origin}/sitemap.xml`,

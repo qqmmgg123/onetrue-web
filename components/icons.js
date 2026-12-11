@@ -1,6 +1,6 @@
 /**
  * 与 App Material Icons 对齐的内联 SVG（不依赖外网字体）。
- * 对应：edit_note / sticky_note_2 / calendar_month / menu_book / more_horiz
+ * 主导航：wb_sunny / self_improvement / edit_note / more_horiz / add
  */
 
 function NavSvg({ children }) {
@@ -56,23 +56,22 @@ export function IconMemo({ filled }) {
   );
 }
 
-/** 阅读 — Icons.menu_book / menu_book_outlined */
-export function IconBook({ filled }) {
+/** 觉照 — Icons.self_improvement */
+export function IconSelfImprove() {
   return (
     <NavSvg>
-      {filled ? (
-        <path
-          fill="currentColor"
-          d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zM3 18.5V7c1.1-.35 2.3-.5 3.5-.5 1.34 0 3.05.35 4.5 1v11.5c-1.35-.85-3.8-1.5-5.5-1.5-.96 0-1.89.13-2.75.4-.1.03-.25.05-.35.05-.25 0-.4-.2-.4-.45zm16.15.05c-.1 0-.25-.05-.35-.05-.86-.27-1.79-.4-2.75-.4-1.7 0-4.15.65-5.5 1.5V7.5c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.55c0 .25-.15.45-.4.45z"
-        />
-      ) : (
-        <path
-          fill="currentColor"
-          d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"
-        />
-      )}
+      <circle cx="12" cy="6" r="2" fill="currentColor" />
+      <path
+        fill="currentColor"
+        d="M21 16v-2c-2.24 0-4.16-.96-5.6-2.68l-1.34-1.6A1.98 1.98 0 0 0 12.53 9h-1.05c-.59 0-1.15.26-1.53.72l-1.34 1.6C7.16 13.04 5.24 14 3 14v2c2.77 0 5.19-1.17 7-3.25V15l-3.88 1.55c-.67.27-1.12.93-1.12 1.66C5 19.2 5.8 20 6.79 20H9v-.5a2.5 2.5 0 0 1 2.5-2.5h3c.28 0 .5.22.5.5s-.22.5-.5.5h-3c-.83 0-1.5.67-1.5 1.5v.5h7.21c.99 0 1.79-.8 1.79-1.79 0-.73-.45-1.39-1.12-1.66L14 15v-2.25c1.81 2.08 4.23 3.25 7 3.25z"
+      />
     </NavSvg>
   );
+}
+
+/** @deprecated 旧菜单书图标；觉照已改用 IconSelfImprove */
+export function IconBook({ filled }) {
+  return <IconSelfImprove filled={filled} />;
 }
 
 /** @deprecated 保留兼容；主导航已改为笔记 */
@@ -84,23 +83,31 @@ export function IconExplore({ filled }) {
   return <IconBook filled={filled} />;
 }
 
-/** 日常 — Icons.calendar_month / calendar_month_outlined */
-export function IconCalendar({ filled }) {
+/** 当下 — Icons.wb_sunny / wb_sunny_outlined */
+export function IconSunny({ filled }) {
   return (
     <NavSvg>
-      {filled ? (
+      <>
         <path
           fill="currentColor"
-          d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z"
+          d="M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-1 6.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z"
         />
-      ) : (
         <path
           fill="currentColor"
-          d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z"
+          d={
+            filled
+              ? "M12 5.5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6z"
+              : "M12 5.5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4z"
+          }
         />
-      )}
+      </>
     </NavSvg>
   );
+}
+
+/** @deprecated 日历图标；当下已改用 IconSunny */
+export function IconCalendar({ filled }) {
+  return <IconSunny filled={filled} />;
 }
 
 export function IconEdit({ filled }) {

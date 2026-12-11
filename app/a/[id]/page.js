@@ -25,19 +25,21 @@ export async function generateMetadata({ params }) {
   const id = params?.id || "";
   const origin = siteOrigin();
   const article = await loadArticle(id);
-  const title = article
-    ? `${displayTitle(article.title, article.body, "文章", article.format)} · 醍醐`
-    : "文章 · 醍醐";
+  const bare = article
+    ? displayTitle(article.title, article.body, "感悟", article.format)
+    : "感悟";
+  const titleWithBrand = `${bare} · 醍醐`;
   const description = article
-    ? excerpt(article.body, 120) || "在醍醐阅读这篇文章"
-    : "在醍醐阅读这篇文章";
+    ? excerpt(article.body, 120) || "在醍醐觉照这篇感悟"
+    : "在醍醐觉照这篇感悟";
   const url = origin ? `${origin}${articleSharePath(id)}` : undefined;
   return {
-    title,
+    // absolute：避免根 layout 的 `%s · 醍醐` 模板叠成双后缀
+    title: { absolute: titleWithBrand },
     description,
     alternates: url ? { canonical: url } : undefined,
     openGraph: {
-      title,
+      title: titleWithBrand,
       description,
       url,
       type: "article",
@@ -45,7 +47,7 @@ export async function generateMetadata({ params }) {
     },
     twitter: {
       card: "summary",
-      title,
+      title: titleWithBrand,
       description,
     },
   };
