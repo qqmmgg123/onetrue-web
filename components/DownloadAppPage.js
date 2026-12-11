@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DOWNLOAD_ABOUT_TEXT } from "../lib/seo";
 import {
   DEFAULT_APP_DOWNLOAD_URL,
   rewriteAppMediaUrl,
@@ -270,9 +271,7 @@ export default function DownloadAppPage({
               </ul>
             </>
           ) : (
-            <p className="dl-about-text">
-              记录念头与践行，觉照他人分享的感悟。Web 与 App 数据互通。
-            </p>
+            <p className="dl-about-text">{DOWNLOAD_ABOUT_TEXT}</p>
           )}
         </section>
 

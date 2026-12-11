@@ -2,7 +2,7 @@ import LegalDoc from "../../../components/LegalDoc";
 import { TERMS_SECTIONS, TERMS_TITLE } from "../../../lib/legal-content";
 
 export const metadata = {
-  title: `${TERMS_TITLE} · 醍醐`,
+  title: TERMS_TITLE,
 };
 
 export default function TermsPage() {

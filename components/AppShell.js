@@ -45,11 +45,11 @@ import CalendarPanel, {
   dateOnly as calDateOnly,
 } from "./CalendarPanel";
 import {
-  IconBook,
-  IconCalendar,
   IconMore,
   IconNotes,
   IconPlus,
+  IconSelfImprove,
+  IconSunny,
 } from "./icons";
 import MemoPanel from "./MemoPanel";
 import NoteEditor, { kindActionLabel, kindNoun } from "./NoteEditor";
@@ -63,8 +63,8 @@ import UserAvatar from "./UserAvatar";
 const HIDE_FOR_ICP_REVIEW = false;
 
 const NAV_ALL = [
-  { id: "now", label: "当下", Icon: IconCalendar },
-  { id: "explore", label: "觉照", Icon: IconBook },
+  { id: "now", label: "当下", Icon: IconSunny },
+  { id: "explore", label: "觉照", Icon: IconSelfImprove },
   { id: "create", label: "记持", Icon: IconPlus, create: true },
   { id: "notes", label: "念池", Icon: IconNotes },
   { id: "other", label: "其他", Icon: IconMore },
@@ -82,14 +82,20 @@ const NOW_TABS = [
   { id: "calendar", label: "日历" },
 ];
 
+/** 与 App 觉照 Tab 对齐（分享感悟走顶栏 +，不进 Tab） */
 const EXPLORE_TABS = [
-  { id: "market", label: "推荐的感悟" },
-  { id: "follow", label: "留意的感悟" },
-  { id: "reads", label: "近期阅读" },
-  { id: "fav", label: "收藏的感悟" },
-  { id: "mine", label: "我的感悟" },
-  { id: "inbox", label: "留言与回复" },
-  { id: "publish", label: "分享感悟" },
+  { id: "market", label: "推荐" },
+  { id: "follow", label: "留意" },
+  { id: "reads", label: "近期" },
+  { id: "fav", label: "收藏" },
+  { id: "mine", label: "我的" },
+  { id: "inbox", label: "留言" },
+];
+
+const OTHER_TABS = [
+  { id: "settings", label: "设置" },
+  { id: "support", label: "反馈" },
+  { id: "about", label: "关于" },
 ];
 
 function isScheduledPractice(n) {
@@ -890,13 +896,6 @@ export default function AppShell({
 
   function openExploreTab(tabId) {
     leaveComposeThen(() => {
-      if (tabId === "publish") {
-        if (!isLoggedIn) return needLogin();
-        setNav("explore");
-        setExploreTab("mine");
-        openCompose(null, { kind: "insight" });
-        return;
-      }
       const needsAuth = tabId !== "market";
       if (needsAuth && !isLoggedIn) return needLogin();
       setNav("explore");
@@ -909,6 +908,55 @@ export default function AppShell({
       if (tabId === "fav" || tabId === "inbox") refreshHub().catch(() => {});
       if (tabId === "reads") refreshReads();
       if (tabId === "mine") refreshMine().catch(() => {});
+    });
+  }
+
+  function openInsightCompose() {
+    if (!isLoggedIn) return needLogin();
+    setSideOpen(false);
+    openCompose(null, { kind: "insight" });
+  }
+
+  function openPracticeCompose() {
+    if (!isLoggedIn) return needLogin();
+    setSideOpen(false);
+    openCompose(null, { kind: "practice" });
+  }
+
+  function openThoughtCompose() {
+    if (!isLoggedIn) return needLogin();
+    setSideOpen(false);
+    openCompose(null, { kind: "thought" });
+  }
+
+  const showPageTabs =
+    mode === "feed" &&
+    (nav === "now" ||
+      nav === "explore" ||
+      (nav === "other" && otherTab !== "report"));
+
+  const pageTabs =
+    nav === "now" ? NOW_TABS : nav === "explore" ? EXPLORE_TABS : OTHER_TABS;
+
+  const activePageTab =
+    nav === "now" ? nowTab : nav === "explore" ? exploreTab : otherTab;
+
+  function selectPageTab(tabId) {
+    if (nav === "now") {
+      setNowTab(tabId);
+      setMode("feed");
+      setSideOpen(false);
+      return;
+    }
+    if (nav === "explore") {
+      openExploreTab(tabId);
+      return;
+    }
+    leaveComposeThen(() => {
+      setOtherTab(tabId);
+      setMode("feed");
+      setNav("other");
+      setSideOpen(false);
     });
   }
 
@@ -932,21 +980,13 @@ export default function AppShell({
     }
     if (mode === "auth") return "登录";
     if (mode === "settings") return "账号设置";
-    if (nav === "other" && otherTab === "support") return "联系反馈";
     if (nav === "other" && otherTab === "report") return "投诉举报";
-    if (nav === "other" && otherTab === "about") return "关于我们";
     if (mode === "reader" && selected)
       return displayTitle(selected.title, selected.body);
     if (mode === "author") return profiles[authorId]?.displayName || "作者";
-    if (nav === "explore") {
-      return (
-        EXPLORE_TABS.find((t) => t.id === exploreTab)?.label || "阅读"
-      );
-    }
-    if (nav === "now") {
-      return (
-        NOW_TABS.find((t) => t.id === nowTab)?.label || "当下"
-      );
+    // 有二级 Tab 时标题固定为一级名（与 App AppBar 一致）
+    if (mode === "feed" && (nav === "now" || nav === "explore" || nav === "other")) {
+      return NAV.find((n) => n.id === nav)?.label || "醍醐";
     }
     if (nav === "notes") return "念池";
     return NAV.find((n) => n.id === nav)?.label || "醍醐";
@@ -1211,136 +1251,13 @@ export default function AppShell({
               }`}
               onClick={() => goNav(id)}
             >
-              {create ? (
-                <span className="side-nav-create-icon" aria-hidden>
-                  <Icon />
-                </span>
-              ) : (
-                <Icon filled={nav === id} />
-              )}
+              <Icon filled={!create && nav === id} />
               <span className="side-nav-label">{label}</span>
             </button>
           ))}
         </nav>
 
-        <div className="side-section">
-          {nav === "notes" ? (
-            <div className="side-section-label">念池</div>
-          ) : null}
-          {nav === "now" ? (
-            <div className="side-section-label">当下</div>
-          ) : null}
-          {nav === "explore" ? (
-            <div className="side-section-label">觉照</div>
-          ) : null}
-          {nav === "other" ? (
-            <div className="side-section-label">其他</div>
-          ) : null}
-          <div className="side-section-body">
-            {nav === "now" ? (
-              <>
-                {NOW_TABS.map((t) => (
-                  <HubRow
-                    key={t.id}
-                    title={t.label}
-                    summary=""
-                    action=""
-                    active={nowTab === t.id && mode === "feed"}
-                    onClick={() => {
-                      setNowTab(t.id);
-                      setMode("feed");
-                      setSideOpen(false);
-                    }}
-                  />
-                ))}
-                <HubRow
-                  title="＋ 添加践行"
-                  summary=""
-                  action=""
-                  active={
-                    mode === "compose" &&
-                    !composeNote?.id &&
-                    composeKind === "practice"
-                  }
-                  onClick={() => {
-                    if (!isLoggedIn) return needLogin();
-                    setSideOpen(false);
-                    openCompose(null, { kind: "practice" });
-                  }}
-                />
-              </>
-            ) : null}
-            {nav === "notes" ? (
-              <HubRow
-                title="＋ 新念头"
-                summary=""
-                action=""
-                active={
-                  mode === "compose" &&
-                  !composeNote?.id &&
-                  (composeKind === "thought" || !composeKind)
-                }
-                onClick={() => {
-                  if (!isLoggedIn) return needLogin();
-                  setSideOpen(false);
-                  openCompose(null, { kind: "thought" });
-                }}
-              />
-            ) : null}
-
-            {nav === "explore" ? (
-              <>
-                {EXPLORE_TABS.map((t) => (
-                  <HubRow
-                    key={t.id}
-                    title={t.id === "publish" ? "＋ 分享感悟" : t.label}
-                    summary=""
-                    action=""
-                    active={
-                      t.id === "publish"
-                        ? mode === "compose" && composeKind === "insight"
-                        : exploreTab === t.id &&
-                          (mode === "feed" ||
-                            mode === "reader" ||
-                            mode === "author")
-                    }
-                    onClick={() => openExploreTab(t.id)}
-                  />
-                ))}
-              </>
-            ) : null}
-
-            {nav === "other" ? (
-              <>
-                <HubRow
-                  title="下载 App"
-                  summary=""
-                  action=""
-                  active={false}
-                  onClick={() => {
-                    if (typeof window !== "undefined") {
-                      window.location.href = "/download";
-                    }
-                  }}
-                />
-                <HubRow
-                  title="联系反馈"
-                  summary=""
-                  action=""
-                  active={otherTab === "support" && mode === "feed"}
-                  onClick={() => {
-                    leaveComposeThen(() => {
-                      setOtherTab("support");
-                      setMode("feed");
-                      setNav("other");
-                      setSideOpen(false);
-                    });
-                  }}
-                />
-              </>
-            ) : null}
-          </div>
-        </div>
+        <div className="side-section side-section-spacer" aria-hidden />
         <div className="side-footer">
           <div className="side-legal-links">
             <a href="/legal/privacy">隐私政策</a>
@@ -1455,8 +1372,57 @@ export default function AppShell({
                 返回
               </button>
             ) : null}
+            {mode === "feed" && nav === "now" ? (
+              <button
+                type="button"
+                className="btn ghost icon-btn"
+                title="添加践行"
+                aria-label="添加践行"
+                onClick={openPracticeCompose}
+              >
+                <IconPlus />
+              </button>
+            ) : null}
+            {mode === "feed" && nav === "explore" ? (
+              <button
+                type="button"
+                className="btn ghost icon-btn"
+                title="分享感悟"
+                aria-label="分享感悟"
+                onClick={openInsightCompose}
+              >
+                <IconPlus />
+              </button>
+            ) : null}
+            {mode === "feed" && nav === "notes" ? (
+              <button
+                type="button"
+                className="btn ghost icon-btn"
+                title="新念头"
+                aria-label="新念头"
+                onClick={openThoughtCompose}
+              >
+                <IconPlus />
+              </button>
+            ) : null}
           </div>
         </div>
+        {showPageTabs ? (
+          <div className="page-tabs" role="tablist" aria-label="二级菜单">
+            {pageTabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={activePageTab === t.id}
+                className={`page-tab${activePageTab === t.id ? " active" : ""}`}
+                onClick={() => selectPageTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div
           className={`main-body${
             mode === "compose" || (nav === "now" && mode === "feed")
