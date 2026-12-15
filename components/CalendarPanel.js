@@ -21,6 +21,7 @@ import {
 } from "../lib/all-day-layout";
 import { displayTitle, formatWhen } from "../lib/format";
 import { expandOccurrences } from "../lib/note-recur";
+import { resolvePracticeStyle } from "../lib/practice-style-color";
 import { occurrenceDisplaySpan } from "../lib/recur-exceptions";
 
 const HOUR_START = 0;
@@ -149,6 +150,7 @@ function EventChip({
   );
   const gutter = CAL_EVENT_GUTTER_PX;
 
+  const tok = resolvePracticeStyle(note?.styleColor);
   const style = {
     top,
     height,
@@ -156,6 +158,9 @@ function EventChip({
     width: `calc((100% - ${gutter}px) * ${widthFrac} - 4px)`,
     right: "auto",
     opacity: fading ? 0.28 : undefined,
+    background: tok.calFill,
+    color: tok.calText,
+    border: `1px solid ${tok.calBorder}`,
   };
 
   return (
@@ -513,6 +518,7 @@ function WeekTimeline({
           >
             {allDayLaid.visible.map((item) => {
               const colSpan = item.endCol - item.startCol + 1;
+              const tok = resolvePracticeStyle(item.event.note?.styleColor);
               return (
                 <button
                   key={`${item.event.note.id}-${item.event.seriesAt.getTime()}-${item.lane}`}
@@ -521,6 +527,9 @@ function WeekTimeline({
                   style={{
                     gridColumn: `${item.startCol + 1} / span ${colSpan}`,
                     gridRow: item.lane + 1,
+                    background: tok.calFill,
+                    color: tok.calText,
+                    border: `1px solid ${tok.calBorder}`,
                   }}
                   title={item.event.title}
                   onClick={() =>

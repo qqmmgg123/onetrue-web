@@ -1871,10 +1871,10 @@ button.hub-row {
 
 .cal-all-day-bar {
   margin: 0 2px;
-  border: none;
+  border: 1px solid #ddd;
   border-radius: 4px;
-  background: #111;
-  color: #fff;
+  background: #fff;
+  color: #1a1a1a;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
@@ -1885,6 +1885,7 @@ button.hub-row {
   text-overflow: ellipsis;
   cursor: pointer;
   min-width: 0;
+  box-sizing: border-box;
 }
 
 .cal-all-day-more {
@@ -1994,11 +1995,12 @@ button.hub-row {
   position: absolute;
   z-index: 1;
   box-sizing: border-box;
-  background: #111;
-  color: #fff;
-  border: none;
+  background: #fff;
+  color: #1a1a1a;
+  border: 1px solid #ddd;
   border-radius: 4px;
   font-size: 11px;
+  font-weight: 600;
   line-height: 1.25;
   text-align: left;
   padding: 2px 4px;
@@ -2297,8 +2299,8 @@ button.hub-row {
 
 .memo-feed-card {
   position: relative;
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--practice-bg, var(--bg));
+  border: 1px solid var(--practice-border, var(--line));
   border-radius: 12px;
   text-align: left;
   display: flex;
@@ -2310,8 +2312,21 @@ button.hub-row {
 }
 
 .memo-feed-card:hover {
-  border-color: #ccc;
-  background: var(--surface);
+  border-color: var(--practice-border, #ccc);
+  background: var(--practice-bg, var(--surface));
+  filter: brightness(0.985);
+}
+
+.memo-feed-card.has-style .card-title {
+  color: var(--practice-text);
+}
+
+.memo-feed-card.has-style .card-excerpt {
+  color: var(--practice-muted);
+}
+
+.memo-feed-card.has-style .card-foot {
+  color: var(--practice-muted);
 }
 
 .memo-feed-card.is-done {
@@ -3166,6 +3181,47 @@ button.hub-row {
 
 .schedule-opts {
   margin: 4px 0 16px;
+}
+
+.practice-style-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.practice-style-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  box-sizing: border-box;
+  background: #fff;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s;
+}
+
+.practice-style-dot.is-default {
+  border-color: #ccc;
+  background:
+    linear-gradient(
+      135deg,
+      transparent 46%,
+      #bbb 46%,
+      #bbb 54%,
+      transparent 54%
+    ),
+    #fff;
+}
+
+.practice-style-dot:hover {
+  transform: translateY(-1px);
+}
+
+.practice-style-dot.on {
+  border: 2px solid #111;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
 
 .schedule-opts .schedule-all-day {

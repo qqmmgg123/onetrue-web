@@ -228,6 +228,10 @@ export async function POST(request) {
     kind === "insight" && !isChapter
       ? String(body.coverThumbUrl ?? body.cover_thumb_url ?? "").trim()
       : "";
+  const styleColor =
+    kind === "practice"
+      ? String(body.styleColor ?? body.style_color ?? "").trim()
+      : "";
 
   const sourceRaw = body.sourceNoteUuids ?? body.source_note_uuids;
   const sourceNoteUuids = Array.isArray(sourceRaw)
@@ -251,6 +255,7 @@ export async function POST(request) {
     city: isChapter ? "" : city,
     cover_url: coverUrl,
     cover_thumb_url: coverThumbUrl,
+    style_color: styleColor,
     parent_uuid: parentUuid,
     created_at: now,
     updated_at: now,
@@ -274,12 +279,23 @@ export async function POST(request) {
       rows = await restPost("/notes", row, { accessToken: token });
     } catch (e) {
       const msg = String(e?.message || e || "");
+      let retry = row;
       if (
-        row.cover_thumb_url != null &&
+        retry.cover_thumb_url != null &&
         (/cover_thumb_url/i.test(msg) || e?.code === "42703" || e?.code === "PGRST204")
       ) {
-        const { cover_thumb_url: _t, ...rest } = row;
-        rows = await restPost("/notes", rest, { accessToken: token });
+        const { cover_thumb_url: _t, ...rest } = retry;
+        retry = rest;
+      }
+      if (
+        retry.style_color != null &&
+        (/style_color/i.test(msg) || e?.code === "42703" || e?.code === "PGRST204")
+      ) {
+        const { style_color: _s, ...rest } = retry;
+        retry = rest;
+      }
+      if (retry !== row) {
+        rows = await restPost("/notes", retry, { accessToken: token });
       } else {
         throw e;
       }
