@@ -38,7 +38,10 @@ import {
   plainTextFromBody,
 } from "../lib/quill-body";
 import {
+  ALL_DAY_REMIND_PRESETS,
   REMIND_OFFSET_PRESETS,
+  allDayRemindAt,
+  formatAllDayRemind,
   formatRemindOffset,
   fromDatetimeLocalValue,
   isRecurringFreq,
@@ -49,11 +52,17 @@ import {
   kRecurWeekly,
   kRecurYearly,
   normalizeRecurFreq,
+  offsetMinFromRemind,
+  parseAllDayRemind,
   remindAtFromOffset,
   toDatetimeLocalValue,
   weekdayToByDay,
 } from "../lib/note-recur";
 import { AI_ASSISTANT_ENABLED } from "../lib/feature-flags";
+import {
+  PRACTICE_STYLE_SWATCHES,
+  normalizePracticeStyleColor,
+} from "../lib/practice-style-color";
 import AppConfirmDialog from "./AppConfirmDialog";
 import NoteAiPanel from "./NoteAiPanel";
 import PracticeScopeDialog from "./PracticeScopeDialog";
@@ -67,6 +76,30 @@ function initialOffset(note, kind) {
   if (note?.remindOffsetMin != null) return Number(note.remindOffsetMin);
   if (note?.remindAt == null && note?.scheduleAt) return -1;
   return 0;
+}
+
+function initialAllDayRemind(note, kind) {
+  if (kind !== "practice" || !note?.allDay) {
+    return { daysBefore: -1, hour: 9, minute: 0 };
+  }
+  return parseAllDayRemind({
+    scheduleAt: note.scheduleAt ? new Date(note.scheduleAt) : null,
+    remindAt: note.remindAt ? new Date(note.remindAt) : null,
+    remindOffsetMin: initialOffset(note, kind),
+  });
+}
+
+function timeInputValue(hour, minute) {
+  return `${String(hour ?? 9).padStart(2, "0")}:${String(minute ?? 0).padStart(2, "0")}`;
+}
+
+function parseTimeInput(raw) {
+  const m = String(raw || "").match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return { hour: 9, minute: 0 };
+  return {
+    hour: Math.max(0, Math.min(23, Number(m[1]) || 0)),
+    minute: Math.max(0, Math.min(59, Number(m[2]) || 0)),
+  };
 }
 
 export function kindNoun(kind) {
@@ -232,6 +265,12 @@ const NoteEditor = forwardRef(function NoteEditor(
   });
   const [remindOffsetMin, setRemindOffsetMin] = useState(() =>
     initialOffset(note, defaultKind),
+  );
+  const [allDayRemind, setAllDayRemind] = useState(() =>
+    initialAllDayRemind(note, defaultKind),
+  );
+  const [styleColor, setStyleColor] = useState(() =>
+    normalizePracticeStyleColor(note?.styleColor),
   );
   const [recurFreq, setRecurFreq] = useState(() =>
     normalizeRecurFreq(note?.recurFreq),
@@ -813,7 +852,6 @@ const NoteEditor = forwardRef(function NoteEditor(
           payload.scheduleAt = scheduleAt.toISOString();
         }
         payload.scheduleEndAt = endAt.toISOString();
-        payload.remindOffsetMin = remindOffsetMin;
         const freq = normalizeRecurFreq(recurFreq);
         payload.recurFreq = freq === kRecurOnce ? "" : freq;
         payload.recurByday =
@@ -833,8 +871,29 @@ const NoteEditor = forwardRef(function NoteEditor(
           payload.recurUntil = null;
           payload.recurCount = null;
         }
-        const remind = remindAtFromOffset(scheduleAt, remindOffsetMin);
-        payload.remindAt = remind ? remind.toISOString() : null;
+        if (allDay) {
+          const startDay = new Date(
+            scheduleAt.getFullYear(),
+            scheduleAt.getMonth(),
+            scheduleAt.getDate(),
+          );
+          if (Number(allDayRemind?.daysBefore) < 0) {
+            payload.remindOffsetMin = -1;
+            payload.remindAt = null;
+          } else {
+            const rem = allDayRemindAt(startDay, allDayRemind);
+            payload.remindAt = rem ? rem.toISOString() : null;
+            const schedForOffset = new Date(payload.scheduleAt);
+            payload.remindOffsetMin = rem
+              ? offsetMinFromRemind(schedForOffset, rem)
+              : -1;
+          }
+        } else {
+          payload.remindOffsetMin = remindOffsetMin;
+          const remind = remindAtFromOffset(scheduleAt, remindOffsetMin);
+          payload.remindAt = remind ? remind.toISOString() : null;
+        }
+        payload.styleColor = normalizePracticeStyleColor(styleColor);
       } else {
         payload.scheduleAt = null;
         payload.scheduleEndAt = null;
@@ -854,7 +913,9 @@ const NoteEditor = forwardRef(function NoteEditor(
           note.scheduleAt || payload.scheduleAt,
         );
         if (scope === "thisOnly") {
+          // 风格色属于整条系列，不进 occurrence override
           saved = await updateNote(note.id, {
+            styleColor: payload.styleColor,
             recurExceptions: withOverride(note.recurExceptions, {
               occurrenceAt: seriesAt.toISOString(),
               scheduleAt: payload.scheduleAt,
@@ -1130,10 +1191,16 @@ const NoteEditor = forwardRef(function NoteEditor(
                       s.getDate(),
                     );
                     setScheduleLocal(toDatetimeLocalValue(day));
+                    // 结束日默认可与开始同一天（排他次日 0 点）
                     setScheduleEndLocal(
                       toDatetimeLocalValue(
                         new Date(day.getTime() + 24 * 3600 * 1000),
                       ),
+                    );
+                    setAllDayRemind(
+                      Number(remindOffsetMin) < 0
+                        ? { daysBefore: -1, hour: 9, minute: 0 }
+                        : { daysBefore: 1, hour: 9, minute: 0 },
                     );
                   } else {
                     const start = new Date(
@@ -1149,6 +1216,12 @@ const NoteEditor = forwardRef(function NoteEditor(
                         new Date(start.getTime() + 60 * 60000),
                       ),
                     );
+                    if (Number(allDayRemind?.daysBefore) >= 0) {
+                      const rem = allDayRemindAt(start, allDayRemind);
+                      setRemindOffsetMin(
+                        rem ? offsetMinFromRemind(start, rem) : -1,
+                      );
+                    }
                   }
                 }}
               />
@@ -1259,19 +1332,125 @@ const NoteEditor = forwardRef(function NoteEditor(
             ) : null}
 
             <div className="field">
-              <label>提醒 · {formatRemindOffset(remindOffsetMin)}</label>
-              <div className="chip-row">
-                {REMIND_OFFSET_PRESETS.map((p) => (
-                  <button
-                    key={p.value}
-                    type="button"
-                    className={`chip ${remindOffsetMin === p.value ? "on" : ""}`}
-                    onClick={() => setRemindOffsetMin(p.value)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+              <label>
+                风格色 ·{" "}
+                {PRACTICE_STYLE_SWATCHES.find(
+                  (s) =>
+                    normalizePracticeStyleColor(s.hex) ===
+                    normalizePracticeStyleColor(styleColor),
+                )?.name || "默认"}
+              </label>
+              <div className="practice-style-swatches" role="listbox" aria-label="风格色">
+                {PRACTICE_STYLE_SWATCHES.map((s) => {
+                  const hex = normalizePracticeStyleColor(s.hex);
+                  const on = hex === normalizePracticeStyleColor(styleColor);
+                  return (
+                    <button
+                      key={s.name}
+                      type="button"
+                      role="option"
+                      aria-selected={on}
+                      title={s.name}
+                      className={`practice-style-dot${on ? " on" : ""}${
+                        !hex ? " is-default" : ""
+                      }`}
+                      style={hex ? { background: hex } : undefined}
+                      onClick={() => setStyleColor(hex)}
+                    />
+                  );
+                })}
               </div>
+            </div>
+
+            <div className="field">
+              <label>
+                提醒 ·{" "}
+                {allDay
+                  ? formatAllDayRemind(allDayRemind)
+                  : formatRemindOffset(remindOffsetMin)}
+              </label>
+              {allDay ? (
+                <>
+                  <div className="chip-row">
+                    {ALL_DAY_REMIND_PRESETS.map((p) => {
+                      const on =
+                        Number(allDayRemind?.daysBefore) === p.daysBefore &&
+                        (p.daysBefore < 0 ||
+                          (Number(allDayRemind?.hour) === p.hour &&
+                            Number(allDayRemind?.minute) === p.minute));
+                      return (
+                        <button
+                          key={`${p.daysBefore}-${p.hour}-${p.minute}`}
+                          type="button"
+                          className={`chip ${on ? "on" : ""}`}
+                          onClick={() =>
+                            setAllDayRemind({
+                              daysBefore: p.daysBefore,
+                              hour: p.hour,
+                              minute: p.minute,
+                            })
+                          }
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {Number(allDayRemind?.daysBefore) >= 0 ? (
+                    <div
+                      className="chip-row"
+                      style={{ marginTop: 8, alignItems: "center", gap: 8 }}
+                    >
+                      <label style={{ margin: 0, fontSize: 13 }}>
+                        提前
+                        <input
+                          type="number"
+                          min={0}
+                          value={Math.max(0, Number(allDayRemind.daysBefore) || 0)}
+                          onChange={(e) => {
+                            const n = parseInt(e.target.value, 10);
+                            setAllDayRemind((prev) => ({
+                              ...prev,
+                              daysBefore: Number.isFinite(n) && n >= 0 ? n : 0,
+                            }));
+                          }}
+                          style={{ width: 64, margin: "0 6px" }}
+                        />
+                        天，在
+                      </label>
+                      <input
+                        type="time"
+                        value={timeInputValue(
+                          allDayRemind.hour,
+                          allDayRemind.minute,
+                        )}
+                        onChange={(e) => {
+                          const t = parseTimeInput(e.target.value);
+                          setAllDayRemind((prev) => ({
+                            ...prev,
+                            hour: t.hour,
+                            minute: t.minute,
+                          }));
+                        }}
+                      />
+                      <span style={{ fontSize: 13 }}>提醒</span>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <div className="chip-row">
+                  {REMIND_OFFSET_PRESETS.map((p) => (
+                    <button
+                      key={p.value}
+                      type="button"
+                      className={`chip ${remindOffsetMin === p.value ? "on" : ""}`}
+                      onClick={() => setRemindOffsetMin(p.value)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ) : null}

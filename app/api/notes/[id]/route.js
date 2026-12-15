@@ -74,6 +74,11 @@ export async function PATCH(request, { params }) {
         body.coverThumbUrl ?? body.cover_thumb_url ?? "",
       ).trim();
     }
+    if (body.styleColor != null || body.style_color != null) {
+      patch.style_color = String(
+        body.styleColor ?? body.style_color ?? "",
+      ).trim();
+    }
     if (body.sortOrder != null || body.sort_order != null) {
       const so = Number(body.sortOrder ?? body.sort_order);
       if (Number.isFinite(so)) patch.sort_order = Math.trunc(so);
@@ -318,16 +323,29 @@ export async function PATCH(request, { params }) {
       );
     } catch (e) {
       const msg = String(e?.message || e || "");
+      let retry = patch;
       if (
-        patch.cover_thumb_url != null &&
+        retry.cover_thumb_url != null &&
         (/cover_thumb_url/i.test(msg) ||
           e?.code === "42703" ||
           e?.code === "PGRST204")
       ) {
-        const { cover_thumb_url: _t, ...rest } = patch;
+        const { cover_thumb_url: _t, ...rest } = retry;
+        retry = rest;
+      }
+      if (
+        retry.style_color != null &&
+        (/style_color/i.test(msg) ||
+          e?.code === "42703" ||
+          e?.code === "PGRST204")
+      ) {
+        const { style_color: _s, ...rest } = retry;
+        retry = rest;
+      }
+      if (retry !== patch) {
         rows = await restPatch(
           `/notes?id=eq.${encodeURIComponent(id)}&owner_id=eq.${user.id}`,
-          rest,
+          retry,
           { accessToken: token },
         );
       } else {

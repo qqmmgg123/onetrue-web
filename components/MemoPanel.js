@@ -26,6 +26,7 @@ import {
   practiceListItems,
   practicePastPoint,
 } from "../lib/practice-list";
+import { resolvePracticeStyle } from "../lib/practice-style-color";
 import AlmanacBanner from "./AlmanacBanner";
 import AppConfirmDialog from "./AppConfirmDialog";
 import PracticeDetailModal from "./PracticeDetailModal";
@@ -317,10 +318,14 @@ export default function MemoPanel({
               ? "series"
               : "";
           const menuKey = `${n.id}-${occKey}`;
+          const styleTok = resolvePracticeStyle(n.styleColor, { done });
           return (
             <div
               key={menuKey}
-              className={`memo-feed-card${done ? " is-done" : ""}${pinned ? " is-pinned" : ""}`}
+              className={`memo-feed-card${done ? " is-done" : ""}${pinned ? " is-pinned" : ""}${
+                styleTok.isDefault ? "" : " has-style"
+              }`}
+              style={styleTok.isDefault ? undefined : styleTok.cssVars}
             >
               <div className="memo-feed-card-top">
                 <button
