@@ -1,8 +1,146 @@
 "use client";
 
-import { excerpt, displayTitle, formatWhen } from "../lib/format";
-import { coverListUrl, mediaDisplayUrl } from "../lib/media-url";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { excerpt, displayTitle } from "../lib/format";
+import { imageUrlsFromBody } from "../lib/quill-body";
+import { bodyThumbUrl, coverListUrl, mediaDisplayUrl } from "../lib/media-url";
 import UserAvatar from "./UserAvatar";
+
+/** 与 App 一致：按容器宽度决定列数，卡片按序轮流入列（瀑布流）。 */
+function columnCountForWidth(w) {
+  if (w >= 640) return 3;
+  return 2;
+}
+
+function FeedCard({
+  a,
+  author,
+  selectedId,
+  onSelect,
+  onRemove,
+  removeTitle,
+}) {
+  const title = displayTitle(a.title, a.body);
+  const coverRaw = String(a.coverUrl || a.coverThumbUrl || "").trim();
+  const coverSrc = coverRaw ? coverListUrl(coverRaw) : "";
+  const hasCover = Boolean(coverSrc);
+  const bodyImages = imageUrlsFromBody(a.body, a.format);
+  const hasBodyImages = bodyImages.length > 0;
+  const thumbs = bodyImages.slice(0, 3);
+  const moreImages = bodyImages.length - thumbs.length;
+  const chapters = Number(a.chapterCount) || 0;
+
+  return (
+    <div
+      className={`feed-card${hasCover ? "" : " no-cover"}${
+        hasBodyImages ? " has-body-images" : ""
+      }${selectedId === a.id ? " active" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelect?.(a)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect?.(a);
+        }
+      }}
+    >
+      {hasCover ? (
+        <div className="cover has-image">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={coverSrc}
+            alt=""
+            className="cover-img"
+            onError={(e) => {
+              const full = String(a.coverUrl || "").trim();
+              if (full && !e.currentTarget.dataset.fallback) {
+                e.currentTarget.dataset.fallback = "1";
+                e.currentTarget.src = mediaDisplayUrl(full);
+                return;
+              }
+              const card = e.currentTarget.closest(".feed-card");
+              e.currentTarget.parentElement?.remove();
+              card?.classList.add("no-cover");
+            }}
+          />
+          {a.city ? <span className="cover-city">{a.city}</span> : null}
+          {onRemove ? (
+            <button
+              type="button"
+              className="feed-remove"
+              title={removeTitle}
+              aria-label={removeTitle}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemove(a);
+              }}
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+      ) : onRemove ? (
+        <button
+          type="button"
+          className="feed-remove feed-remove-inline"
+          title={removeTitle}
+          aria-label={removeTitle}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove(a);
+          }}
+        >
+          ×
+        </button>
+      ) : null}
+      <div className="body">
+        <div className="card-title">{title}</div>
+        {!hasCover && a.city ? <div className="card-city">{a.city}</div> : null}
+        <div className="card-excerpt">
+          {excerpt(a.body, hasCover ? 100 : 180)}
+        </div>
+        {hasBodyImages ? (
+          <>
+            <div className="card-thumbs">
+              {thumbs.map((u) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={u}
+                  className="card-thumb"
+                  src={bodyThumbUrl(u)}
+                  alt=""
+                  loading="lazy"
+                />
+              ))}
+            </div>
+            {moreImages > 0 ? (
+              <div className="card-thumbs-more">还有{moreImages}张</div>
+            ) : null}
+          </>
+        ) : null}
+        <div className="card-foot">
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              minWidth: 0,
+            }}
+          >
+            <UserAvatar size="xs" profile={author} />
+            <span className="card-foot-name">
+              {author?.displayName || "作者"}
+            </span>
+          </span>
+          <span className="card-foot-meta">
+            {chapters > 0 ? `${chapters}章 · ` : ""}♥ {a.recommendCount || 0}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function ArticleFeed({
   articles,
@@ -16,6 +154,30 @@ export default function ArticleFeed({
   /** false 时不包 explore-column（外层已居中时用） */
   wrapColumn = true,
 }) {
+  const rootRef = useRef(null);
+  const [cols, setCols] = useState(2);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return undefined;
+    const apply = () => {
+      const w = el.clientWidth || window.innerWidth;
+      setCols(columnCountForWidth(w));
+    };
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const columns = useMemo(() => {
+    const buckets = Array.from({ length: cols }, () => []);
+    (articles || []).forEach((a, i) => {
+      buckets[i % cols].push(a);
+    });
+    return buckets;
+  }, [articles, cols]);
+
   const empty = <div className="empty">{emptyText}</div>;
   if (!articles?.length) {
     return wrapColumn ? (
@@ -24,90 +186,31 @@ export default function ArticleFeed({
       empty
     );
   }
+
   const grid = (
-    <div className="feed-grid">
-      {articles.map((a) => {
-        const author = profiles?.[a.ownerId];
-        const title = displayTitle(a.title, a.body);
-        const coverRaw = String(a.coverUrl || a.coverThumbUrl || "").trim();
-        const coverSrc = coverRaw ? coverListUrl(coverRaw) : "";
-        const footTime = footTimeOf?.(a) || a.listedAt;
-        return (
-          <div
-            key={a.id}
-            className={`feed-card ${selectedId === a.id ? "active" : ""}`}
-            role="button"
-            tabIndex={0}
-            onClick={() => onSelect?.(a)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                onSelect?.(a);
-              }
-            }}
-          >
-            <div className={`cover${coverSrc ? " has-image" : ""}`}>
-              {coverSrc ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={coverSrc}
-                  alt=""
-                  className="cover-img"
-                  onError={(e) => {
-                    const full = String(a.coverUrl || "").trim();
-                    if (full && !e.currentTarget.dataset.fallback) {
-                      e.currentTarget.dataset.fallback = "1";
-                      e.currentTarget.src = mediaDisplayUrl(full);
-                      return;
-                    }
-                    e.currentTarget.style.display = "none";
-                    e.currentTarget.parentElement?.classList.remove("has-image");
-                  }}
-                />
-              ) : null}
-              {a.city ? (
-                <span className="cover-city">{a.city}</span>
-              ) : null}
-              {onRemove ? (
-                <button
-                  type="button"
-                  className="feed-remove"
-                  title={removeTitle}
-                  aria-label={removeTitle}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRemove(a);
-                  }}
-                >
-                  ×
-                </button>
-              ) : null}
-            </div>
-            <div className="body">
-              <div className="card-title">{title}</div>
-              <div className="card-excerpt">{excerpt(a.body, 80)}</div>
-              <div className="card-foot">
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <UserAvatar size="sm" profile={author} />
-                  {author?.displayName || "作者"}
-                </span>
-                <span>
-                  ♥ {a.recommendCount || 0}
-                  {footTime ? ` · ${formatWhen(footTime)}` : ""}
-                </span>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+    <div
+      ref={rootRef}
+      className="feed-masonry"
+      style={{ "--feed-cols": cols }}
+    >
+      {columns.map((col, ci) => (
+        <div key={ci} className="feed-masonry-col">
+          {col.map((a) => (
+            <FeedCard
+              key={a.id}
+              a={a}
+              author={profiles?.[a.ownerId]}
+              selectedId={selectedId}
+              onSelect={onSelect}
+              onRemove={onRemove}
+              removeTitle={removeTitle}
+            />
+          ))}
+        </div>
+      ))}
     </div>
   );
+
   return wrapColumn ? (
     <div className="explore-column">{grid}</div>
   ) : (

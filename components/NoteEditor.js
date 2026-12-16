@@ -758,8 +758,9 @@ const NoteEditor = forwardRef(function NoteEditor(
       if (!editScope) return note;
     }
 
-    const uploadingCover =
-      kind === "insight" && !isChapter && Boolean(coverLocalFile);
+    const canHaveCover =
+      (kind === "insight" || kind === "practice") && !isChapter;
+    const uploadingCover = canHaveCover && Boolean(coverLocalFile);
     setBusyMessage(
       uploadingCover ? "正在上传封面、发布…" : busyLabel(kind),
     );
@@ -772,8 +773,7 @@ const NoteEditor = forwardRef(function NoteEditor(
         body: storedBody,
         format: kStoredQuill,
       });
-      let nextCoverUrl =
-        kind === "insight" && !isChapter ? String(coverUrl || "").trim() : "";
+      let nextCoverUrl = canHaveCover ? String(coverUrl || "").trim() : "";
       if (uploadingCover) {
         const uploaded = await apiUploadNoteImage(coverLocalFile, {
           kind: "covers",
@@ -1016,7 +1016,7 @@ const NoteEditor = forwardRef(function NoteEditor(
           />
         </div>
 
-        {kind === "insight" && !isChapter ? (
+        {(kind === "insight" || kind === "practice") && !isChapter ? (
           <div className="field article-cover-field">
             <label>封面（先本地预览，发布时上传；不超过 5MB）</label>
             <div className="article-cover-picker">

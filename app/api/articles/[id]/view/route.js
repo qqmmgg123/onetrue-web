@@ -6,6 +6,7 @@ import {
   hasServerSupabase,
 } from "../../../../../lib/server/supabase";
 import { restGet, restPatch, restPost } from "../../../../../lib/server/rest";
+import { supabaseServiceKey } from "../../../../../lib/server/env";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -44,10 +45,14 @@ export async function POST(request, { params }) {
       });
     }
 
-    const opts = token ? { accessToken: token } : {};
+    const writeOpts = supabaseServiceKey()
+      ? { service: true }
+      : token
+        ? { accessToken: token }
+        : {};
     const existing = await restGet(
       `/note_stats?select=view_count&note_id=eq.${encodeURIComponent(id)}&limit=1`,
-      opts,
+      writeOpts.service ? { service: true } : token ? { accessToken: token } : {},
     );
     const row = Array.isArray(existing) ? existing[0] : null;
     let next = 1;
@@ -60,7 +65,7 @@ export async function POST(request, { params }) {
           recommend_count: 0,
           comment_count: 0,
         },
-        { ...opts, prefer: "return=minimal" },
+        { ...writeOpts, prefer: "return=minimal" },
       );
     } else {
       const n = Number(row.view_count) || 0;
@@ -68,7 +73,7 @@ export async function POST(request, { params }) {
       await restPatch(
         `/note_stats?note_id=eq.${encodeURIComponent(id)}`,
         { view_count: next },
-        { ...opts, prefer: "return=minimal" },
+        { ...writeOpts, prefer: "return=minimal" },
       );
     }
     return NextResponse.json({ viewCount: next, skipped: false });

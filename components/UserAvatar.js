@@ -5,6 +5,8 @@ import { imageViewUrl, mediaDisplayUrl } from "../lib/media-url";
 /** 按 CSS 尺寸 ×2 取七牛图（sm=28→56，md=36→72，lg=48→96，xl=160→320）。 */
 function avatarEdge(size) {
   switch (size) {
+    case "xs":
+      return 36;
     case "sm":
     case "":
       return 56;

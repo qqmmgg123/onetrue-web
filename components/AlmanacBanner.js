@@ -9,6 +9,13 @@ import {
   shanghaiDayKey,
 } from "../lib/daily-ops";
 import { fetchDailyOps, saveDailyOps } from "../lib/api";
+import {
+  WEATHER_CITIES,
+  WEATHER_CITY_AUTO,
+  fetchWeather,
+  getPreferredWeatherCity,
+  setPreferredWeatherCity,
+} from "../lib/weather";
 
 export default function AlmanacBanner({ onReady, hidden = false }) {
   const { isLoggedIn, isAdmin } = useAuth();
@@ -20,6 +27,9 @@ export default function AlmanacBanner({ onReady, hidden = false }) {
     }
   }, []);
   const [opsText, setOpsText] = useState("");
+  const [weatherText, setWeatherText] = useState("");
+  const [pickingCity, setPickingCity] = useState(false);
+  const [prefCity, setPrefCity] = useState(() => getPreferredWeatherCity());
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -32,6 +42,13 @@ export default function AlmanacBanner({ onReady, hidden = false }) {
     if (readySent.current) return;
     readySent.current = true;
     onReadyRef.current?.();
+  }, []);
+
+  const loadWeather = useCallback(async (force = false) => {
+    try {
+      const snap = await fetchWeather({ force });
+      if (snap?.text) setWeatherText(snap.text);
+    } catch (_) {}
   }, []);
 
   const reload = useCallback(async () => {
@@ -64,12 +81,35 @@ export default function AlmanacBanner({ onReady, hidden = false }) {
     return undefined;
   }, [reload, info, notifyReady]);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const snap = await fetchWeather();
+        if (!cancelled && snap?.text) setWeatherText(snap.text);
+      } catch (_) {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function onPickCity(city) {
+    setPreferredWeatherCity(city);
+    setPrefCity(city);
+    setPickingCity(false);
+    setWeatherText(city ? `${city} · …` : "定位城市中…");
+    await loadWeather(true);
+  }
+
   if (!info || hidden || loading) return null;
 
-  const line1 = [info.lunarText, info.jieqi].filter(Boolean).join(" · ");
-  const line2 = info.jieqi && !info.festivals.length ? "" : info.jieqiHint;
   const ops = String(opsText || "").trim();
-  const filled = ops ? fillDailyOpsPlaceholders(ops, info) : "";
+  const weather = String(weatherText || "").trim();
+  const filled = ops
+    ? fillDailyOpsPlaceholders(ops, { ...info, weatherText: weather })
+    : "";
+  const jieqiLine = info.jieqiLine || "";
 
   async function onSave() {
     setBusy(true);
@@ -97,29 +137,72 @@ export default function AlmanacBanner({ onReady, hidden = false }) {
           ))}
         </div>
       ) : (
-        <>
-          <div className="almanac-line almanac-title">{line1}</div>
-          {info.festivals.length ? (
-            <div className="almanac-line">
-              节日：{info.festivals.join("、")}
-            </div>
-          ) : line2 ? (
-            <div className="almanac-line">{line2}</div>
+        <div className="almanac-stack">
+          <div className="almanac-line almanac-title">{info.solarText}</div>
+          <div className="almanac-line">{info.lunarText}</div>
+          {jieqiLine ? <div className="almanac-line">{jieqiLine}</div> : null}
+          <button
+            type="button"
+            className="almanac-weather-btn"
+            onClick={() => setPickingCity(true)}
+          >
+            <span>{weather || "天气 · 点此选择城市"}</span>
+            <span className="almanac-weather-caret" aria-hidden>
+              ▾
+            </span>
+          </button>
+          {info.yi.length || info.ji.length ? (
+            <div className="almanac-rule" aria-hidden />
           ) : null}
           {info.yi.length ? (
-            <div className="almanac-line">
+            <div className="almanac-yj">
               <span className="almanac-k">宜</span>
-              {info.yi.join("、")}
+              <span className="almanac-yj-text">{info.yi.join("、")}</span>
             </div>
           ) : null}
           {info.ji.length ? (
-            <div className="almanac-line">
+            <div className="almanac-yj">
               <span className="almanac-k">忌</span>
-              {info.ji.join("、")}
+              <span className="almanac-yj-text">{info.ji.join("、")}</span>
             </div>
           ) : null}
-        </>
+        </div>
       )}
+
+      {pickingCity ? (
+        <div className="almanac-city-sheet" role="dialog" aria-label="天气城市">
+          <div className="almanac-city-sheet-hd">
+            <strong>天气城市</strong>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setPickingCity(false)}
+            >
+              关闭
+            </button>
+          </div>
+          <p className="almanac-city-hint">
+            自动：定位到所在城市；也可手动指定。
+          </p>
+          <button
+            type="button"
+            className={`almanac-city-item${prefCity === WEATHER_CITY_AUTO ? " on" : ""}`}
+            onClick={() => onPickCity(WEATHER_CITY_AUTO)}
+          >
+            自动定位城市
+          </button>
+          {WEATHER_CITIES.map((city) => (
+            <button
+              key={city}
+              type="button"
+              className={`almanac-city-item${prefCity === city ? " on" : ""}`}
+              onClick={() => onPickCity(city)}
+            >
+              {city}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       {isAdmin ? (
         <div className="almanac-admin">
@@ -132,7 +215,7 @@ export default function AlmanacBanner({ onReady, hidden = false }) {
                 disabled={busy}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={
-                  "有内容则只显示本文。可用 {{lunar}} {{jieqiHint}} {{yi}} {{ji}}。清空恢复自动黄历。"
+                  "有内容则只显示本文。可用 {{solar}} {{lunar}} {{jieqiLine}} {{weather}} {{yi}} {{ji}}。清空恢复自动黄历。"
                 }
               />
               <div className="almanac-admin-actions">

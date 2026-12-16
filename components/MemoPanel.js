@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, excerpt, formatWhen } from "../lib/format";
+import { imageUrlsFromBody } from "../lib/quill-body";
+import { bodyThumbUrl, coverListUrl, mediaDisplayUrl } from "../lib/media-url";
 import {
   isRecurringFreq,
   nextOccurrenceAfter,
@@ -319,130 +321,187 @@ export default function MemoPanel({
               : "";
           const menuKey = `${n.id}-${occKey}`;
           const styleTok = resolvePracticeStyle(n.styleColor, { done });
+          const coverRaw = String(n.coverUrl || n.coverThumbUrl || "").trim();
+          const coverSrc = coverRaw ? coverListUrl(coverRaw) : "";
+          const hasCover = Boolean(coverSrc);
+          const bodyImages = imageUrlsFromBody(n.body, n.format);
+          const thumbs = bodyImages.slice(0, 3);
+          const moreImages = bodyImages.length - thumbs.length;
           return (
             <div
               key={menuKey}
               className={`memo-feed-card${done ? " is-done" : ""}${pinned ? " is-pinned" : ""}${
-                styleTok.isDefault ? "" : " has-style"
-              }`}
+                hasCover ? " has-cover" : ""
+              }${styleTok.isDefault ? "" : " has-style"}`}
               style={styleTok.isDefault ? undefined : styleTok.cssVars}
             >
-              <div className="memo-feed-card-top">
-                <button
-                  type="button"
-                  className="memo-feed-card-main"
-                  onClick={() =>
-                    setDetail({ note: n, occurrenceAt: item.occurrenceAt })
-                  }
-                >
-                  <div className={`card-title${done ? " struck" : ""}`}>
-                    {title}
-                  </div>
-                  <div className={`card-excerpt${done ? " struck" : ""}`}>
-                    {memoExcerpt(n)}
-                  </div>
-                </button>
-                <div
-                  className="memo-card-more-wrap"
-                  ref={menuId === menuKey ? menuRef : null}
-                >
+              <div className="memo-feed-card-row">
+                {hasCover ? (
                   <button
                     type="button"
-                    className="memo-card-more"
-                    aria-label="更多"
-                    title="更多"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMenuId((id) => (id === menuKey ? "" : menuKey));
-                    }}
+                    className="memo-cover"
+                    aria-label={title}
+                    onClick={() =>
+                      setDetail({ note: n, occurrenceAt: item.occurrenceAt })
+                    }
                   >
-                    ⋮
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={coverSrc}
+                      alt=""
+                      className="memo-cover-img"
+                      onError={(e) => {
+                        const full = String(n.coverUrl || "").trim();
+                        if (full && !e.currentTarget.dataset.fallback) {
+                          e.currentTarget.dataset.fallback = "1";
+                          e.currentTarget.src = mediaDisplayUrl(full);
+                          return;
+                        }
+                        e.currentTarget.closest(".memo-cover")?.remove();
+                      }}
+                    />
                   </button>
-                  {menuId === menuKey ? (
-                    <div className="memo-card-menu" role="menu">
-                      {!done ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setMenuId("");
-                            onEdit?.(n);
-                          }}
-                        >
-                          编辑
-                        </button>
-                      ) : null}
-                      {recurringActive ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            endSeries(n);
-                          }}
-                        >
-                          结束周期
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={busyId === n.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          askDelete(n, item.occurrenceAt);
-                        }}
-                      >
-                        删除
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-              <div className="memo-card-foot-row">
-                <span className="card-foot">
-                  {practiceFootTime(
-                    n,
-                    mode,
-                    formatWhen,
-                    item.occurrenceAt,
-                    item,
-                  )}
-                  {practicePastPoint(
-                    item.occurrenceAt || n.scheduleAt,
-                    mode,
-                    n,
-                  ) ? (
-                    <span className="card-foot-past"> · 已过点</span>
-                  ) : null}
-                </span>
-                <div className="memo-card-actions">
-                  {mode !== PRACTICE_LIST_COMPLETED ? (
+                ) : null}
+                <div className="memo-feed-card-body">
+                  <div className="memo-feed-card-top">
                     <button
                       type="button"
-                      className={`memo-pin-btn${pinned ? " on" : ""}`}
-                      title={pinned ? "取消置顶" : "置顶"}
-                      aria-label={pinned ? "取消置顶" : "置顶"}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        togglePin(n);
-                      }}
+                      className="memo-feed-card-main"
+                      onClick={() =>
+                        setDetail({ note: n, occurrenceAt: item.occurrenceAt })
+                      }
                     >
-                      {pinned ? "📌" : "📍"}
+                      <div className={`card-title${done ? " struck" : ""}`}>
+                        {title}
+                      </div>
+                      <div className={`card-excerpt${done ? " struck" : ""}`}>
+                        {memoExcerpt(n)}
+                      </div>
+                      {thumbs.length > 0 ? (
+                        <>
+                          <div className="card-thumbs">
+                            {thumbs.map((u) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                key={u}
+                                className="card-thumb"
+                                src={bodyThumbUrl(u)}
+                                alt=""
+                                loading="lazy"
+                              />
+                            ))}
+                          </div>
+                          {moreImages > 0 ? (
+                            <div className="card-thumbs-more">
+                              还有{moreImages}张
+                            </div>
+                          ) : null}
+                        </>
+                      ) : null}
                     </button>
-                  ) : null}
-                  <label
-                    className="memo-done-check"
-                    title={done ? "取消办结" : "办结"}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={done}
-                      onChange={() => toggleDone(item)}
-                    />
-                  </label>
+                    <div
+                      className="memo-card-more-wrap"
+                      ref={menuId === menuKey ? menuRef : null}
+                    >
+                      <button
+                        type="button"
+                        className="memo-card-more"
+                        aria-label="更多"
+                        title="更多"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMenuId((id) => (id === menuKey ? "" : menuKey));
+                        }}
+                      >
+                        ⋮
+                      </button>
+                      {menuId === menuKey ? (
+                        <div className="memo-card-menu" role="menu">
+                          {!done ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMenuId("");
+                                onEdit?.(n);
+                              }}
+                            >
+                              编辑
+                            </button>
+                          ) : null}
+                          {recurringActive ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                endSeries(n);
+                              }}
+                            >
+                              结束周期
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={busyId === n.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              askDelete(n, item.occurrenceAt);
+                            }}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="memo-card-foot-row">
+                    <span className="card-foot">
+                      {practiceFootTime(
+                        n,
+                        mode,
+                        formatWhen,
+                        item.occurrenceAt,
+                        item,
+                      )}
+                      {practicePastPoint(
+                        item.occurrenceAt || n.scheduleAt,
+                        mode,
+                        n,
+                      ) ? (
+                        <span className="card-foot-past"> · 已过点</span>
+                      ) : null}
+                    </span>
+                    <div className="memo-card-actions">
+                      {mode !== PRACTICE_LIST_COMPLETED ? (
+                        <button
+                          type="button"
+                          className={`memo-pin-btn${pinned ? " on" : ""}`}
+                          title={pinned ? "取消置顶" : "置顶"}
+                          aria-label={pinned ? "取消置顶" : "置顶"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePin(n);
+                          }}
+                        >
+                          {pinned ? "📌" : "📍"}
+                        </button>
+                      ) : null}
+                      <label
+                        className="memo-done-check"
+                        title={done ? "取消办结" : "办结"}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={done}
+                          onChange={() => toggleDone(item)}
+                        />
+                      </label>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

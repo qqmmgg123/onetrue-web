@@ -1425,7 +1425,8 @@ export default function AppShell({
         ) : null}
         <div
           className={`main-body${
-            mode === "compose" || (nav === "now" && mode === "feed")
+            mode === "compose" ||
+            (nav === "now" && mode === "feed" && nowTab === "calendar")
               ? " main-body-flush"
               : ""
           }`}
