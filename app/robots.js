@@ -5,8 +5,30 @@ export default function robots() {
   return {
     rules: {
       userAgent: "*",
-      allow: ["/", "/a/", "/download", "/legal/"],
-      disallow: ["/api/"],
+      allow: [
+        "/",
+        "/explore",
+        "/about",
+        "/a/",
+        "/u/",
+        "/download",
+        "/legal/",
+      ],
+      disallow: [
+        "/api/",
+        "/now",
+        "/notes",
+        "/login",
+        "/register",
+        "/settings",
+        "/feedback",
+        "/report",
+        "/explore/follow",
+        "/explore/reads",
+        "/explore/fav",
+        "/explore/mine",
+        "/explore/inbox",
+      ],
     },
     sitemap: `${origin}/sitemap.xml`,
   };

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { plainTextFromBody } from "../lib/format";
+import { IconSpeaker } from "./icons";
 
 /**
  * 系统 TTS 朗读正文：播放 / 暂停 / 停止。
@@ -12,6 +13,7 @@ export default function ReadAloudButton({
   body = "",
   format = "plain",
   className = "btn ghost",
+  iconOnly = false,
 }) {
   const [speaking, setSpeaking] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -82,7 +84,6 @@ export default function ReadAloudButton({
       window.alert("当前浏览器不支持朗读");
       return;
     }
-    // Chrome 需先触发一次 getVoices
     try {
       window.speechSynthesis.getVoices();
     } catch (_) {}
@@ -109,6 +110,21 @@ export default function ReadAloudButton({
   }
 
   const label = !speaking ? "朗读" : paused ? "继续" : "暂停";
+
+  if (iconOnly) {
+    return (
+      <button
+        type="button"
+        className={className}
+        title={label}
+        aria-label={label}
+        aria-pressed={speaking && !paused}
+        onClick={onClick}
+      >
+        <IconSpeaker />
+      </button>
+    );
+  }
 
   return (
     <button type="button" className={className} onClick={onClick}>

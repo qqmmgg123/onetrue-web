@@ -39,7 +39,13 @@ function PasswordInput({
 /**
  * 登录 / 注册 / 忘记密码（邮箱 OTP 风格）
  */
-export default function AuthPanel({ onDone }) {
+export default function AuthPanel({
+  onDone,
+  /** 入口决定首屏：侧栏「登录」/「注册」 */
+  initialMode = "login",
+  /** 登录 / 注册 Tab 切换时通知外层（侧栏高亮跟随） */
+  onModeChange,
+}) {
   const {
     signIn,
     signUp,
@@ -50,7 +56,14 @@ export default function AuthPanel({ onDone }) {
     configured,
   } = useAuth();
   // login | register | otp | forgot | reset
-  const [mode, setMode] = useState("login");
+  const [mode, setMode] = useState(
+    initialMode === "register" ? "register" : "login",
+  );
+
+  useEffect(() => {
+    if (mode === "login" || mode === "register") onModeChange?.(mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [nickname, setNickname] = useState("");

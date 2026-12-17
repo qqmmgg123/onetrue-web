@@ -137,6 +137,94 @@ export function IconMore() {
   );
 }
 
+/** 竖三点 — more_vert（阅读页更多菜单） */
+export function IconMoreVert() {
+  return (
+    <StrokeSvg size={20}>
+      <circle cx="12" cy="5" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none" />
+    </StrokeSvg>
+  );
+}
+
+/** 注音 — 圆圈「拼」 */
+export function IconPinyin() {
+  return (
+    <svg
+      className="stroke-icon"
+      viewBox="0 0 24 24"
+      width="22"
+      height="22"
+      aria-hidden
+      focusable="false"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+      />
+      <text
+        x="12"
+        y="12.5"
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fontSize="10"
+        fontWeight="600"
+        fill="currentColor"
+        stroke="none"
+      >
+        拼
+      </text>
+    </svg>
+  );
+}
+
+/** 朗读 */
+export function IconSpeaker() {
+  return (
+    <StrokeSvg size={20}>
+      <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" />
+      <path d="M15.2 9.2a3.2 3.2 0 0 1 0 5.6" />
+      <path d="M17.4 7a5.5 5.5 0 0 1 0 10" />
+    </StrokeSvg>
+  );
+}
+
+/** 抄写 — 铅笔 */
+export function IconCopyWrite() {
+  return (
+    <StrokeSvg size={20}>
+      <path d="M4 20h4.2L18.5 9.7l-4.2-4.2L4 15.8V20z" />
+      <path d="m13.2 6.6 4.2 4.2" />
+    </StrokeSvg>
+  );
+}
+
+/** 留言气泡 */
+export function IconComment() {
+  return (
+    <StrokeSvg size={20}>
+      <path d="M5 6.5h14a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H11l-4 3v-3H5A1.5 1.5 0 0 1 3.5 15V8A1.5 1.5 0 0 1 5 6.5z" />
+    </StrokeSvg>
+  );
+}
+
+/** 分享 */
+export function IconShare() {
+  return (
+    <StrokeSvg size={20}>
+      <circle cx="18" cy="5.5" r="2.2" />
+      <circle cx="6" cy="12" r="2.2" />
+      <circle cx="18" cy="18.5" r="2.2" />
+      <path d="m8 11 8-4.5M8 13l8 4.5" />
+    </StrokeSvg>
+  );
+}
+
 /** 记持 / 新建 — Icons.add */
 export function IconPlus() {
   return (
@@ -149,17 +237,79 @@ export function IconPlus() {
   );
 }
 
-export function IconMenu() {
+/**
+ * 描边图标（侧栏 / 内容区顶栏）。暂用占位造型，后续可整体替换为自有设计。
+ */
+function StrokeSvg({ children, size = 22 }) {
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
-      <path
-        d="M4 7h16M4 12h16M4 17h16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
+    <svg
+      className="stroke-icon"
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      focusable="false"
+    >
+      {children}
     </svg>
+  );
+}
+
+/** 登录 — 圆圈人像 */
+export function IconLogin() {
+  return (
+    <StrokeSvg>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="10" r="3" />
+      <path d="M6.2 18.6c1.3-2.2 3.4-3.6 5.8-3.6s4.5 1.4 5.8 3.6" />
+    </StrokeSvg>
+  );
+}
+
+/** 注册 — 人像 + 加号 */
+export function IconRegister() {
+  return (
+    <StrokeSvg>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3.5 19.5c.8-3.3 3.4-5.5 6.5-5.5s5.7 2.2 6.5 5.5" />
+      <path d="M19 7.5v6M16 10.5h6" />
+    </StrokeSvg>
+  );
+}
+
+/** 下载 App — 向下箭头入托盘 */
+export function IconDownload() {
+  return (
+    <StrokeSvg>
+      <path d="M12 4v11" />
+      <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+      <path d="M5 19.5h14" />
+    </StrokeSvg>
+  );
+}
+
+/** 侧栏展开 / 收起 — 两道横杠 */
+export function IconSideToggle() {
+  return (
+    <StrokeSvg>
+      <path d="M5 9h14" />
+      <path d="M5 15h8" />
+    </StrokeSvg>
+  );
+}
+
+/** 返回 — 回转箭头 */
+export function IconBack() {
+  return (
+    <StrokeSvg>
+      <path d="m10 6-6 6 6 6" />
+      <path d="M4 12h9a7 7 0 0 1 7 7" />
+    </StrokeSvg>
   );
 }
 

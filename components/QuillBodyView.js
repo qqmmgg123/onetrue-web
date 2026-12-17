@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bodyDisplayUrl, bodyListUrl, mediaDisplayUrl } from "../lib/media-url";
 import { bodyToPinyinHtml } from "../lib/pinyin-ruby";
+import { bodyToStaticHtml } from "../lib/quill-html";
 import {
   deltaOpsFromBody,
   kStoredQuill,
@@ -25,7 +26,8 @@ function rewriteBodyImages(root, listMode) {
 }
 
 /**
- * 只读富文本。注音模式不经 Quill，直接出静态 ruby HTML（避免重复正文 / 汉字被清掉）。
+ * 只读富文本。首屏先出静态 HTML（SEO / 无闪白），再挂 Quill；
+ * 注音模式不经 Quill，直接出静态 ruby HTML。
  */
 export default function QuillBodyView({
   body = "",
@@ -38,24 +40,26 @@ export default function QuillBodyView({
   const hostRef = useRef(null);
   const quillRef = useRef(null);
   const plain = plainTextFromBody(body, format);
+  const staticHtml = useMemoSafe(body, format);
   const [pinyinHtml, setPinyinHtml] = useState("");
+  const [quillReady, setQuillReady] = useState(false);
 
   useEffect(() => {
     if (!showPinyin || !plain.trim()) {
       setPinyinHtml("");
       return;
     }
-    // 同步生成，避免异步 Quill 克隆带来双份 DOM
     setPinyinHtml(bodyToPinyinHtml(body, format));
   }, [body, format, plain, showPinyin]);
 
-  // 普通模式：Quill 渲染
   useEffect(() => {
     if (!plain.trim() || showPinyin) {
       quillRef.current = null;
+      setQuillReady(false);
       return;
     }
     let cancelled = false;
+    setQuillReady(false);
 
     (async () => {
       const [{ default: Quill }] = await Promise.all([
@@ -63,6 +67,7 @@ export default function QuillBodyView({
         import("quill/dist/quill.snow.css"),
       ]);
       if (cancelled || !hostRef.current) return;
+      hostRef.current.innerHTML = "";
       quillRef.current = new Quill(hostRef.current, {
         theme: "snow",
         readOnly: true,
@@ -75,6 +80,7 @@ export default function QuillBodyView({
       requestAnimationFrame(() => {
         if (cancelled) return;
         rewriteBodyImages(quillRef.current?.root || hostRef.current, listMode);
+        setQuillReady(true);
       });
     })();
 
@@ -94,7 +100,10 @@ export default function QuillBodyView({
       <div
         className={`quill-host quill-host-ro quill-body-view quill-body-pinyin ${className}`.trim()}
       >
-        <div className="py-static-body" dangerouslySetInnerHTML={{ __html: pinyinHtml }} />
+        <div
+          className="py-static-body"
+          dangerouslySetInnerHTML={{ __html: pinyinHtml }}
+        />
       </div>
     );
   }
@@ -103,7 +112,25 @@ export default function QuillBodyView({
     <div
       className={`quill-host quill-host-ro quill-body-view ${className}`.trim()}
     >
-      <div ref={hostRef} />
+      {!quillReady && staticHtml ? (
+        <div
+          className="ql-editor seo-body-static"
+          dangerouslySetInnerHTML={{ __html: staticHtml }}
+        />
+      ) : null}
+      <div
+        ref={hostRef}
+        hidden={!quillReady}
+        style={quillReady ? undefined : { display: "none" }}
+      />
     </div>
   );
+}
+
+function useMemoSafe(body, format) {
+  try {
+    return bodyToStaticHtml(body, format);
+  } catch (_) {
+    return "";
+  }
 }

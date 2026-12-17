@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createNote,
@@ -33,9 +34,9 @@ import {
   removeArticleReadLocal,
   replaceUserArticleReadsCache,
 } from "../lib/recent-reads";
-import { articleSharePath } from "../lib/site";
+import { buildShellPath, parseShellPath } from "../lib/shell-routes";
+import { appDownloadHint, articleSharePath } from "../lib/site";
 import AboutPanel from "./AboutPanel";
-import AppHeader from "./AppHeader";
 import ArticleFeed from "./ArticleFeed";
 import ArticleReader from "./ArticleReader";
 import AuthPanel from "./AuthPanel";
@@ -45,15 +46,21 @@ import CalendarPanel, {
   dateOnly as calDateOnly,
 } from "./CalendarPanel";
 import {
+  IconBack,
+  IconDownload,
+  IconLogin,
   IconMore,
   IconNotes,
   IconPlus,
+  IconRegister,
   IconSelfImprove,
+  IconSideToggle,
   IconSunny,
 } from "./icons";
 import MemoPanel from "./MemoPanel";
 import NoteEditor, { kindActionLabel, kindNoun } from "./NoteEditor";
 import PracticeDetailModal from "./PracticeDetailModal";
+import { useShellBoot } from "./ShellBoot";
 import SettingsPanel from "./SettingsPanel";
 import SupportPanel from "./SupportPanel";
 import ThoughtPanel from "./ThoughtPanel";
@@ -62,17 +69,22 @@ import UserAvatar from "./UserAvatar";
 /** 备案审核期间隐藏「觉照 / 记持」；过审后改回 false 即可。 */
 const HIDE_FOR_ICP_REVIEW = false;
 
+/** 侧栏上半区：内容入口。「其他」在下半区（账号 / APP 之后）。 */
 const NAV_ALL = [
   { id: "now", label: "当下", Icon: IconSunny },
   { id: "explore", label: "觉照", Icon: IconSelfImprove },
   { id: "create", label: "记持", Icon: IconPlus, create: true },
   { id: "notes", label: "念池", Icon: IconNotes },
-  { id: "other", label: "其他", Icon: IconMore },
 ];
 
 const NAV = HIDE_FOR_ICP_REVIEW
   ? NAV_ALL.filter((n) => n.id !== "explore" && n.id !== "create")
   : NAV_ALL;
+
+const NAV_LABELS = { ...Object.fromEntries(NAV_ALL.map((n) => [n.id, n.label])), other: "其他" };
+
+/** 宽屏侧栏收起状态（本机记忆） */
+const SIDE_COLLAPSED_KEY = "tihu.sideCollapsed";
 
 const NOW_TABS = [
   { id: "today", label: "今日" },
@@ -92,8 +104,8 @@ const EXPLORE_TABS = [
   { id: "inbox", label: "留言" },
 ];
 
+/** 账号设置走侧栏「头像 + 用户名」，不再放在「其他」里 */
 const OTHER_TABS = [
-  { id: "settings", label: "设置" },
   { id: "support", label: "反馈" },
   { id: "about", label: "关于" },
 ];
@@ -102,10 +114,10 @@ function isScheduledPractice(n) {
   return n?.kind === "practice" && Boolean(n.scheduleAt);
 }
 
-export default function AppShell({
-  initialArticleId = "",
-  initialArticle = null,
-}) {
+export default function AppShell() {
+  const router = useRouter();
+  const pathname = usePathname() || "/";
+  const boot = useShellBoot();
   const {
     isLoggedIn,
     loading: authLoading,
@@ -113,12 +125,20 @@ export default function AppShell({
     profile,
     authExpiredTick,
   } = useAuth();
-  const [nav, setNav] = useState(
-    HIDE_FOR_ICP_REVIEW ? "now" : "explore",
+
+  const bootArticle = boot?.initialArticle || null;
+  const bootArticleId = boot?.articleId || bootArticle?.id || "";
+  const route0 = useMemo(() => parseShellPath(pathname), []); // eslint-disable-line react-hooks/exhaustive-deps -- 仅首屏
+
+  const [nav, setNav] = useState(() => {
+    if (HIDE_FOR_ICP_REVIEW) return "now";
+    return route0.nav || "explore";
+  });
+  const [nowTab, setNowTab] = useState(() => route0.nowTab || "today");
+  const [exploreTab, setExploreTab] = useState(
+    () => route0.exploreTab || "market",
   );
-  const [nowTab, setNowTab] = useState("today");
-  const [exploreTab, setExploreTab] = useState("market");
-  const [otherTab, setOtherTab] = useState("settings");
+  const [otherTab, setOtherTab] = useState(() => route0.otherTab || "support");
   const [query] = useState("");
   const [articles, setArticles] = useState([]);
   const [mineArticles, setMineArticles] = useState([]);
@@ -138,16 +158,24 @@ export default function AppShell({
   const [exploreLoading, setExploreLoading] = useState(false);
   const [notices, setNotices] = useState([]);
   const [profiles, setProfiles] = useState({});
-  const [selected, setSelected] = useState(
-    initialArticle?.id ? initialArticle : null,
+  const [selected, setSelected] = useState(() =>
+    bootArticle?.id ? bootArticle : null,
   );
-  const [mode, setMode] = useState(
-    initialArticleId || initialArticle?.id ? "reader" : "feed",
-  );
+  const [mode, setMode] = useState(() => {
+    if (bootArticleId || route0.mode === "reader") return "reader";
+    if (route0.mode === "author") return "author";
+    if (route0.mode === "auth") return "auth";
+    if (route0.mode === "settings") return "settings";
+    return "feed";
+  });
   // feed | reader | auth | author | compose | settings
-  const [authorId, setAuthorId] = useState("");
-  const [authorArticles, setAuthorArticles] = useState([]);
-  const [loading, setLoading] = useState(!(initialArticle?.id));
+  const [authorId, setAuthorId] = useState(
+    () => boot?.authorId || route0.authorId || "",
+  );
+  const [authorArticles, setAuthorArticles] = useState(
+    () => boot?.initialAuthorArticles || [],
+  );
+  const [loading, setLoading] = useState(!(bootArticle?.id));
   const [toast, setToast] = useState("");
   const [composeScheduleAt, setComposeScheduleAt] = useState(null);
   const [composeRemindAt, setComposeRemindAt] = useState(null);
@@ -159,7 +187,17 @@ export default function AppShell({
   const [recentReads, setRecentReads] = useState([]);
   const [highlightCommentId, setHighlightCommentId] = useState("");
   const [narrow, setNarrow] = useState(false);
+  /** 窄屏：抽屉是否推出 */
   const [sideOpen, setSideOpen] = useState(false);
+  /** 宽屏：侧栏是否收起 */
+  const [sideCollapsed, setSideCollapsed] = useState(false);
+  /** 登录页入口：mode 决定首屏 Tab；tick 变化时重置面板 */
+  const [authEntry, setAuthEntry] = useState({
+    mode: route0.authMode === "register" ? "register" : "login",
+    tick: 0,
+  });
+  /** 进入登录 / 账号设置前所在的页面，供返回箭头回去 */
+  const backFromRef = useRef("feed");
   const [calSelected, setCalSelected] = useState(() => calDateOnly(new Date()));
   const [practiceDetail, setPracticeDetail] = useState(null); // { note, occurrenceAt? }
   const [leaveDlg, setLeaveDlg] = useState(null);
@@ -167,7 +205,10 @@ export default function AppShell({
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const composeGuardRef = useRef(null);
   const wasGuestRef = useRef(null);
-  const skipDefaultNavRef = useRef(Boolean(initialArticleId));
+  /** 避免「我们 push 的地址」再被 pathname effect 反推一遍 */
+  const skipPathSyncRef = useRef(false);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -181,6 +222,164 @@ export default function AppShell({
   useEffect(() => {
     if (!narrow) setSideOpen(false);
   }, [narrow]);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(SIDE_COLLAPSED_KEY) === "1") {
+        setSideCollapsed(true);
+      }
+    } catch (_) {}
+  }, []);
+
+  /** 内容区顶部双横杠：宽屏收起 / 展开侧栏，窄屏推出 / 收回抽屉 */
+  function toggleSide() {
+    if (narrow) {
+      setSideOpen((v) => !v);
+      return;
+    }
+    setSideCollapsed((v) => {
+      const next = !v;
+      try {
+        window.localStorage.setItem(SIDE_COLLAPSED_KEY, next ? "1" : "0");
+      } catch (_) {}
+      return next;
+    });
+  }
+
+  /** 把壳层状态写成地址；compose 不改 URL */
+  const syncUrl = useCallback(
+    (patch = {}, { replace = false } = {}) => {
+      if (patch.mode === "compose" || modeRef.current === "compose") {
+        if (patch.mode === "compose") return;
+      }
+      const nextMode = patch.mode ?? modeRef.current;
+      if (nextMode === "compose") return;
+      const path = buildShellPath({
+        mode: nextMode,
+        nav: patch.nav ?? nav,
+        nowTab: patch.nowTab ?? nowTab,
+        exploreTab: patch.exploreTab ?? exploreTab,
+        otherTab: patch.otherTab ?? otherTab,
+        authMode: patch.authMode ?? authEntry.mode,
+        articleId: patch.articleId ?? selected?.id ?? "",
+        authorId: patch.authorId ?? authorId,
+      });
+      if (!path || path === pathname) return;
+      skipPathSyncRef.current = true;
+      if (replace) router.replace(path);
+      else router.push(path);
+    },
+    [
+      router,
+      pathname,
+      nav,
+      nowTab,
+      exploreTab,
+      otherTab,
+      authEntry.mode,
+      selected?.id,
+      authorId,
+    ],
+  );
+
+  /** 服务端注入的文章 / 作者首屏数据 */
+  useEffect(() => {
+    if (bootArticle?.id) {
+      setSelected(bootArticle);
+      setMode("reader");
+      setNav("explore");
+      setLoading(false);
+    }
+  }, [bootArticle]);
+
+  useEffect(() => {
+    const aid = boot?.authorId || "";
+    if (!aid) return;
+    setAuthorId(aid);
+    setMode("author");
+    setNav("explore");
+    if (boot.initialAuthorProfile) {
+      setProfiles((prev) => ({
+        ...prev,
+        [aid]: boot.initialAuthorProfile,
+      }));
+    }
+    if (Array.isArray(boot.initialAuthorArticles)) {
+      setAuthorArticles(boot.initialAuthorArticles);
+    }
+    setLoading(false);
+  }, [boot?.authorId, boot?.initialAuthorProfile, boot?.initialAuthorArticles]);
+
+  /** 地址 → 壳层状态（浏览器前进/后退、外链直达） */
+  useEffect(() => {
+    if (skipPathSyncRef.current) {
+      skipPathSyncRef.current = false;
+      return;
+    }
+    if (modeRef.current === "compose") return;
+    const r = parseShellPath(pathname);
+    if (r.mode === "reader" && r.articleId) {
+      setNav("explore");
+      setMode("reader");
+      if (!selected || selected.id !== r.articleId) {
+        const fromLists = [
+          ...articles,
+          ...mineArticles,
+          ...followArticles,
+          ...favorites,
+          ...recentReads.map(readsToArticle).filter(Boolean),
+          bootArticle,
+        ].filter(Boolean);
+        const found = fromLists.find((a) => a?.id === r.articleId);
+        if (found) setSelected(found);
+        else {
+          fetchArticleById(r.articleId)
+            .then((a) => {
+              if (a) setSelected(a);
+            })
+            .catch(() => {});
+        }
+      }
+      return;
+    }
+    if (r.mode === "author" && r.authorId) {
+      setNav("explore");
+      setMode("author");
+      if (authorId !== r.authorId) {
+        setAuthorId(r.authorId);
+        fetchListedArticles({ ownerId: r.authorId })
+          .then((list) => {
+            setAuthorArticles(list);
+            return loadProfilesFor(list);
+          })
+          .catch(() => {});
+        fetchProfiles([r.authorId])
+          .then((map) => setProfiles((prev) => ({ ...prev, ...map })))
+          .catch(() => {});
+      }
+      return;
+    }
+    if (r.mode === "auth") {
+      setMode("auth");
+      setAuthEntry((e) => ({
+        mode: r.authMode === "register" ? "register" : "login",
+        tick: e.mode === r.authMode ? e.tick : e.tick + 1,
+      }));
+      return;
+    }
+    if (r.mode === "settings") {
+      setMode("settings");
+      return;
+    }
+    setMode("feed");
+    setSelected(null);
+    setHighlightCommentId("");
+    if (r.nav) setNav(r.nav);
+    if (r.nowTab) setNowTab(r.nowTab);
+    if (r.exploreTab) setExploreTab(r.exploreTab);
+    if (r.otherTab) setOtherTab(r.otherTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   useEffect(() => {
     if (mode !== "compose") return undefined;
@@ -369,38 +568,9 @@ export default function AppShell({
   useEffect(() => {
     let alive = true;
     (async () => {
-      if (!initialArticle?.id) setLoading(true);
+      if (!bootArticle?.id && !bootArticleId) setLoading(true);
       try {
         await refreshExplore();
-        const aid = initialArticleId || initialArticle?.id || "";
-        if (aid) {
-          skipDefaultNavRef.current = true;
-          setNav("explore");
-          setExploreTab("market");
-          let found = initialArticle?.id === aid ? initialArticle : null;
-          if (!found) {
-            try {
-              found = await fetchListedArticles().then((list) =>
-                list.find((a) => a.id === aid),
-              );
-            } catch (_) {}
-          }
-          if (alive && found) {
-            setSelected(found);
-            setMode("reader");
-            const path = articleSharePath(found.id);
-            if (
-              typeof window !== "undefined" &&
-              window.location.pathname !== path
-            ) {
-              window.history.replaceState(
-                { articleId: found.id },
-                "",
-                path,
-              );
-            }
-          }
-        }
       } catch (e) {
         if (alive) showToast(e.message || "加载失败");
       } finally {
@@ -410,77 +580,51 @@ export default function AppShell({
     return () => {
       alive = false;
     };
-  }, [initialArticleId, initialArticle, refreshExplore, showToast]);
-
-  // 浏览器前进/后退同步文章路由
-  useEffect(() => {
-    if (typeof window === "undefined") return undefined;
-    const onPop = () => {
-      const m = window.location.pathname.match(/^\/a\/([^/]+)\/?$/);
-      if (m?.[1]) {
-        const id = decodeURIComponent(m[1]);
-        const fromLists = [
-          ...articles,
-          ...mineArticles,
-          ...followArticles,
-          ...favorites,
-          ...recentReads.map(readsToArticle).filter(Boolean),
-        ];
-        const found =
-          fromLists.find((a) => a?.id === id) ||
-          (selected?.id === id ? selected : null);
-        if (found) {
-          setSelected(found);
-          setMode("reader");
-          setNav("explore");
-          return;
-        }
-        fetchListedArticles()
-          .then((list) => {
-            const a = list.find((x) => x.id === id);
-            if (a) {
-              setSelected(a);
-              setMode("reader");
-              setNav("explore");
-            }
-          })
-          .catch(() => {});
-        return;
-      }
-      if (mode === "reader" || mode === "author") {
-        setMode("feed");
-        setSelected(null);
-        setHighlightCommentId("");
-      }
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [
-    articles,
-    mineArticles,
-    followArticles,
-    favorites,
-    recentReads,
-    selected,
-    mode,
-  ]);
+  }, [bootArticle?.id, bootArticleId, refreshExplore, showToast]);
 
   useEffect(() => {
     if (authLoading) return;
     const guest = !isLoggedIn;
+    const onDeep =
+      Boolean(bootArticleId) ||
+      Boolean(boot?.authorId) ||
+      /^\/(a|u)\//.test(pathname) ||
+      /^\/(login|register|settings|about|feedback|report|notes|now|explore)/.test(
+        pathname,
+      );
     if (wasGuestRef.current == null) {
       wasGuestRef.current = guest;
-      if (!skipDefaultNavRef.current) {
-        setNav(guest ? "explore" : "now");
-        setMode("feed");
-        clearCompose();
+      // 已登录打开 `/` → 当下；访客留在觉照推荐
+      if (!onDeep && pathname === "/") {
+        if (!guest) {
+          setNav("now");
+          setMode("feed");
+          clearCompose();
+          syncUrl({ mode: "feed", nav: "now" }, { replace: true });
+        }
       }
     } else if (wasGuestRef.current !== guest) {
       wasGuestRef.current = guest;
-      setNav(guest ? "explore" : "now");
-      setExploreTab("market");
-      setMode("feed");
-      clearCompose();
+      if (modeRef.current === "compose") {
+        /* 编辑中不因登录态抖动跳走 */
+      } else if (modeRef.current === "auth" && !guest) {
+        setMode("feed");
+        setNav("now");
+        syncUrl({ mode: "feed", nav: "now" }, { replace: true });
+      } else if (!onDeep) {
+        setNav(guest ? "explore" : "now");
+        setExploreTab("market");
+        setMode("feed");
+        clearCompose();
+        syncUrl(
+          {
+            mode: "feed",
+            nav: guest ? "explore" : "now",
+            exploreTab: "market",
+          },
+          { replace: true },
+        );
+      }
     }
     refreshHub().catch(() => {});
     refreshFollow().catch(() => {});
@@ -621,7 +765,11 @@ export default function AppShell({
       setHighlightCommentId(origin.highlightCommentId || "");
       setNav("explore");
       setMode("reader");
-      syncArticleUrl(origin.article.id);
+      syncUrl({
+        mode: "reader",
+        nav: "explore",
+        articleId: origin.article.id,
+      });
       fetchArticleById(origin.article.id)
         .then((live) => {
           if (live) setSelected(live);
@@ -633,35 +781,60 @@ export default function AppShell({
       setAuthorId(origin.authorId);
       setNav("explore");
       setMode("author");
+      syncUrl({ mode: "author", nav: "explore", authorId: origin.authorId });
       return;
     }
     if (origin?.type === "settings") {
       setMode("settings");
+      syncUrl({ mode: "settings" });
       return;
     }
     if (origin?.type === "auth") {
       setMode("auth");
+      syncUrl({ mode: "auth", authMode: "login" });
       return;
     }
     // feed / 空栈兜底：尽量尊重来源 tab；无来源时按笔记类型回列表
     if (origin?.type === "feed") {
-      setNav(origin.nav || "explore");
+      const nextNav = origin.nav || "explore";
       if (origin.exploreTab) setExploreTab(origin.exploreTab);
       if (origin.nowTab) setNowTab(origin.nowTab);
       if (origin.otherTab) setOtherTab(origin.otherTab);
+      setNav(nextNav);
       setMode("feed");
+      syncUrl({
+        mode: "feed",
+        nav: nextNav,
+        exploreTab: origin.exploreTab,
+        nowTab: origin.nowTab,
+        otherTab: origin.otherTab,
+      });
       return;
     }
+    let nextNav = "explore";
+    let nextNow = nowTab;
+    let nextExplore = exploreTab;
     if (hintNote?.kind === "practice") {
+      nextNav = "now";
+      nextNow = hintNote?.scheduleAt ? "calendar" : "today";
       setNav("now");
-      setNowTab(hintNote?.scheduleAt ? "calendar" : "today");
+      setNowTab(nextNow);
     } else if (hintNote?.kind === "insight") {
+      nextNav = "explore";
+      nextExplore = "mine";
       setNav("explore");
       setExploreTab("mine");
     } else if (hintNote?.kind === "thought") {
+      nextNav = "notes";
       setNav("notes");
     }
     setMode("feed");
+    syncUrl({
+      mode: "feed",
+      nav: nextNav,
+      nowTab: nextNow,
+      exploreTab: nextExplore,
+    });
   }
 
   /** 退出当前编辑，回到栈顶来源（章节→父篇，详情→阅读器） */
@@ -736,17 +909,6 @@ export default function AppShell({
     exitComposeToOrigin(note);
   }
 
-  function syncArticleUrl(articleId) {
-    if (typeof window === "undefined") return;
-    const path = articleId ? articleSharePath(articleId) : "/";
-    if (window.location.pathname === path) return;
-    window.history.pushState(
-      articleId ? { articleId } : {},
-      "",
-      path,
-    );
-  }
-
   async function openArticle(a, opts = {}) {
     if (!a?.id) return;
     // 近期/收藏保留记录；删文或改成非文章类型时只提示，不进阅读器。
@@ -769,7 +931,11 @@ export default function AppShell({
         setHighlightCommentId(opts.highlightCommentId || "");
         setMode("reader");
         setNav("explore");
-        syncArticleUrl(live.id);
+        syncUrl({
+          mode: "reader",
+          nav: "explore",
+          articleId: live.id,
+        });
       });
     } catch (e) {
       if (e?.status === 404) {
@@ -784,7 +950,7 @@ export default function AppShell({
     setMode("feed");
     setSelected(null);
     setHighlightCommentId("");
-    syncArticleUrl("");
+    syncUrl({ mode: "feed", nav: "explore", exploreTab, articleId: "" });
   }
 
   function openAuthor(ownerId) {
@@ -794,6 +960,7 @@ export default function AppShell({
       setAuthorId(oid);
       setNav("explore");
       setMode("author");
+      syncUrl({ mode: "author", nav: "explore", authorId: oid });
       try {
         const [list, map] = await Promise.all([
           fetchListedArticles({ ownerId: oid }),
@@ -808,28 +975,101 @@ export default function AppShell({
     });
   }
 
+  /** 进入登录 / 账号设置前记下来源，返回箭头据此回去 */
+  function rememberBackFrom() {
+    if (mode !== "auth" && mode !== "settings") backFromRef.current = mode;
+  }
+
   function needLogin(msg = "请先登录") {
     leaveComposeThen(() => {
+      rememberBackFrom();
       setMode("auth");
+      setAuthEntry((e) => ({ mode: "login", tick: e.tick + 1 }));
+      syncUrl({ mode: "auth", authMode: "login" });
       showToast(msg);
     });
   }
 
-  function openAuth() {
+  /** 侧栏「登录」/「注册」：每次点击都把面板重置到对应 Tab */
+  function openAuth(tab = "login") {
     leaveComposeThen(() => {
+      rememberBackFrom();
+      const authMode = tab === "register" ? "register" : "login";
+      setAuthEntry((e) => ({
+        mode: authMode,
+        tick: e.tick + 1,
+      }));
       setMode("auth");
+      setSideOpen(false);
+      syncUrl({ mode: "auth", authMode });
     });
   }
 
   function openAccountSettings() {
     leaveComposeThen(() => {
+      rememberBackFrom();
+      setSideOpen(false);
       if (!isLoggedIn) {
         setMode("auth");
+        syncUrl({ mode: "auth", authMode: "login" });
         return;
       }
       setMode("settings");
+      syncUrl({ mode: "settings" });
     });
   }
+
+  /** 内容区顶部返回箭头 */
+  function goBack() {
+    if (mode === "compose") {
+      leaveComposeThen(() => exitComposeToOrigin());
+      return;
+    }
+    if (mode === "author") {
+      if (selected) {
+        setMode("reader");
+        syncUrl({
+          mode: "reader",
+          nav: "explore",
+          articleId: selected.id,
+        });
+      } else {
+        setMode("feed");
+        syncUrl({ mode: "feed", nav: "explore", exploreTab });
+      }
+      return;
+    }
+    if (mode === "reader") {
+      closeReader();
+      return;
+    }
+    if (mode === "auth" || mode === "settings") {
+      const from = backFromRef.current;
+      if (from === "reader" && selected) {
+        setMode("reader");
+        syncUrl({
+          mode: "reader",
+          nav: "explore",
+          articleId: selected.id,
+        });
+      } else if (from === "author" && authorId) {
+        setMode("author");
+        syncUrl({ mode: "author", nav: "explore", authorId });
+      } else {
+        // 来源是编辑页时不回编辑态：草稿已按离开处理
+        if (from === "compose") clearCompose();
+        setMode("feed");
+        syncUrl({ mode: "feed", nav, nowTab, exploreTab, otherTab });
+      }
+    }
+  }
+
+  const canGoBack =
+    mode === "compose" ||
+    mode === "reader" ||
+    mode === "author" ||
+    mode === "auth" ||
+    mode === "settings";
 
   useEffect(() => {
     if (!authExpiredTick) return;
@@ -854,22 +1094,26 @@ export default function AppShell({
 
   function goNav(id) {
     if (id === "create") {
+      setSideOpen(false);
       openCreateMenu();
       return;
     }
     const go = () => {
-      if (id === "now") setSideOpen(false);
+      // 窄屏抽屉：选完菜单即收回
+      setSideOpen(false);
       if (id === "other") {
         setNav("other");
         setOtherTab("support");
         setMode("feed");
         clearCompose();
+        syncUrl({ mode: "feed", nav: "other", otherTab: "support" });
         return;
       }
       if (id === "notes") {
         setNav("notes");
         clearCompose();
         setMode("feed");
+        syncUrl({ mode: "feed", nav: "notes" });
         refreshHub().catch(() => {});
         return;
       }
@@ -877,6 +1121,7 @@ export default function AppShell({
         setNav("now");
         clearCompose();
         setMode("feed");
+        syncUrl({ mode: "feed", nav: "now", nowTab });
         if (isLoggedIn) refreshHub().catch(() => {});
         return;
       }
@@ -885,10 +1130,12 @@ export default function AppShell({
         clearCompose();
         setMode("feed");
         setExploreTab("market");
+        syncUrl({ mode: "feed", nav: "explore", exploreTab: "market" });
         return;
       }
       setNav(id);
       setMode("feed");
+      syncUrl({ mode: "feed", nav: id });
     };
     if (mode === "compose") leaveComposeThen(go);
     else go();
@@ -904,6 +1151,7 @@ export default function AppShell({
       setSelected(null);
       setHighlightCommentId("");
       setSideOpen(false);
+      syncUrl({ mode: "feed", nav: "explore", exploreTab: tabId });
       if (tabId === "follow") refreshFollow().catch(() => {});
       if (tabId === "fav" || tabId === "inbox") refreshHub().catch(() => {});
       if (tabId === "reads") refreshReads();
@@ -946,6 +1194,7 @@ export default function AppShell({
       setNowTab(tabId);
       setMode("feed");
       setSideOpen(false);
+      syncUrl({ mode: "feed", nav: "now", nowTab: tabId });
       return;
     }
     if (nav === "explore") {
@@ -957,16 +1206,24 @@ export default function AppShell({
       setMode("feed");
       setNav("other");
       setSideOpen(false);
+      syncUrl({ mode: "feed", nav: "other", otherTab: tabId });
     });
   }
 
   const shellClass = [
     "shell",
     narrow ? "is-narrow" : "",
-    sideOpen ? "side-open" : "",
+    narrow && sideOpen ? "side-open" : "",
+    !narrow && sideCollapsed ? "side-collapsed" : "",
   ]
     .filter(Boolean)
     .join(" ");
+
+  /** 登录 / 账号设置时，高亮落在侧栏对应入口而不是一级菜单 */
+  const inAccountArea = mode === "auth" || mode === "settings";
+  const sideExpanded = narrow ? sideOpen : !sideCollapsed;
+  const userDisplayName =
+    profile?.displayName || profile?.nickname || user?.email || "用户";
 
   const mainTitle = (() => {
     if (mode === "compose") {
@@ -978,7 +1235,7 @@ export default function AppShell({
       }
       return composeNote?.id ? `编辑${kindNoun(k)}` : `新${kindNoun(k)}`;
     }
-    if (mode === "auth") return "登录";
+    if (mode === "auth") return authEntry.mode === "register" ? "注册" : "登录";
     if (mode === "settings") return "账号设置";
     if (nav === "other" && otherTab === "report") return "投诉举报";
     if (mode === "reader" && selected)
@@ -986,10 +1243,10 @@ export default function AppShell({
     if (mode === "author") return profiles[authorId]?.displayName || "作者";
     // 有二级 Tab 时标题固定为一级名（与 App AppBar 一致）
     if (mode === "feed" && (nav === "now" || nav === "explore" || nav === "other")) {
-      return NAV.find((n) => n.id === nav)?.label || "醍醐";
+      return NAV_LABELS[nav] || "醍醐";
     }
     if (nav === "notes") return "念池";
-    return NAV.find((n) => n.id === nav)?.label || "醍醐";
+    return NAV_LABELS[nav] || "醍醐";
   })();
 
   const leaveKind = leaveDlg?.kind || "thought";
@@ -1225,188 +1482,221 @@ export default function AppShell({
 
   return (
     <div className={shellClass}>
-      <AppHeader
-        narrow={narrow}
-        railOpen={sideOpen}
-        onToggleRail={() => setSideOpen((v) => !v)}
-        onOpenAuth={openAuth}
-        onOpenSettings={openAccountSettings}
-      />
       <button
         type="button"
         className="side-backdrop"
-        aria-label="关闭菜单"
+        aria-label="收起导航"
+        tabIndex={narrow && sideOpen ? 0 : -1}
         onClick={() => setSideOpen(false)}
       />
 
       <div className="shell-body">
-      <aside className="side">
-        <nav className="side-nav" aria-label="主导航">
-          {NAV.map(({ id, label, Icon, create }) => (
-            <button
-              key={id}
-              type="button"
-              className={`side-nav-btn${create ? " side-nav-create" : ""}${
-                !create && nav === id ? " active" : ""
-              }`}
-              onClick={() => goNav(id)}
-            >
-              <Icon filled={!create && nav === id} />
-              <span className="side-nav-label">{label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="side-section side-section-spacer" aria-hidden />
-        <div className="side-footer">
-          <div className="side-legal-links">
-            <a href="/legal/privacy">隐私政策</a>
-            <a href="/legal/terms">用户协议</a>
-            <button
-              type="button"
-              className="side-legal-link"
-              onClick={() => {
-                leaveComposeThen(() => {
-                  setOtherTab("report");
-                  setMode("feed");
-                  setNav("other");
-                  setSideOpen(false);
-                });
-              }}
-            >
-              投诉举报
-            </button>
-            <button
-              type="button"
-              className="side-legal-link"
-              onClick={() => {
-                leaveComposeThen(() => {
-                  setOtherTab("about");
-                  setMode("feed");
-                  setNav("other");
-                  setSideOpen(false);
-                });
-              }}
-            >
-              关于我们
-            </button>
-            <a href="/download">下载 App</a>
-          </div>
-          <a
-            className="side-beian"
-            href="https://beian.miit.gov.cn/"
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            赣ICP备2026014289号-2
+      <aside className="side" aria-hidden={sideExpanded ? undefined : true}>
+        <div className="side-inner">
+          <a href="/" className="side-brand" title="醍醐">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/app_icon.png" alt="" className="side-brand-logo" />
+            <span className="side-brand-name">醍醐</span>
           </a>
+
+          <nav className="side-nav" aria-label="主导航">
+            {NAV.map(({ id, label, Icon, create }) => {
+              const active = !create && !inAccountArea && nav === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`side-nav-btn${create ? " side-nav-create" : ""}${
+                    active ? " active" : ""
+                  }`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => goNav(id)}
+                >
+                  <Icon filled={active} />
+                  <span className="side-nav-label">{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <nav className="side-nav side-nav-account" aria-label="账号与其他">
+            {isLoggedIn ? (
+              <button
+                type="button"
+                className={`side-nav-btn side-nav-user${
+                  mode === "settings" ? " active" : ""
+                }`}
+                title="账号设置"
+                aria-current={mode === "settings" ? "page" : undefined}
+                onClick={openAccountSettings}
+              >
+                <UserAvatar profile={profile} size="sm" />
+                <span className="side-nav-label">{userDisplayName}</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={`side-nav-btn${
+                    mode === "auth" && authEntry.mode === "login"
+                      ? " active"
+                      : ""
+                  }`}
+                  onClick={() => openAuth("login")}
+                >
+                  <IconLogin />
+                  <span className="side-nav-label">登录</span>
+                </button>
+                <button
+                  type="button"
+                  className={`side-nav-btn${
+                    mode === "auth" && authEntry.mode === "register"
+                      ? " active"
+                      : ""
+                  }`}
+                  onClick={() => openAuth("register")}
+                >
+                  <IconRegister />
+                  <span className="side-nav-label">注册</span>
+                </button>
+              </>
+            )}
+            <a
+              className="side-nav-btn"
+              href="/download"
+              title={appDownloadHint() || "下载醍醐 App"}
+            >
+              <IconDownload />
+              <span className="side-nav-label">APP</span>
+            </a>
+            <button
+              type="button"
+              className={`side-nav-btn${
+                !inAccountArea && nav === "other" ? " active" : ""
+              }`}
+              aria-current={
+                !inAccountArea && nav === "other" ? "page" : undefined
+              }
+              onClick={() => goNav("other")}
+            >
+              <IconMore />
+              <span className="side-nav-label">其他</span>
+            </button>
+          </nav>
+
+          <div className="side-section side-section-spacer" aria-hidden />
+          <div className="side-footer">
+            <div className="side-legal-links">
+              <a href="/legal/privacy">隐私政策</a>
+              <a href="/legal/terms">用户协议</a>
+              <button
+                type="button"
+                className="side-legal-link"
+                onClick={() => {
+                  leaveComposeThen(() => {
+                    setOtherTab("report");
+                    setMode("feed");
+                    setNav("other");
+                    setSideOpen(false);
+                    syncUrl({ mode: "feed", nav: "other", otherTab: "report" });
+                  });
+                }}
+              >
+                投诉举报
+              </button>
+              <button
+                type="button"
+                className="side-legal-link"
+                onClick={() => {
+                  leaveComposeThen(() => {
+                    setOtherTab("about");
+                    setMode("feed");
+                    setNav("other");
+                    setSideOpen(false);
+                    syncUrl({ mode: "feed", nav: "other", otherTab: "about" });
+                  });
+                }}
+              >
+                关于我们
+              </button>
+            </div>
+            <div className="side-copyright">© {new Date().getFullYear()} tihu</div>
+            <a
+              className="side-beian"
+              href="https://beian.miit.gov.cn/"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              赣ICP备2026014289号-2
+            </a>
+          </div>
         </div>
       </aside>
 
       <main className="main">
-        <div className="main-head">
-          <div className="main-head-left">
-            {mode === "compose" && composeStack.length > 0 ? (
-              <nav className="compose-crumbs" aria-label="编辑路径">
-                {composeStack.map((crumb, i) => (
-                  <span key={`${crumb.type}-${i}`} className="compose-crumb-wrap">
-                    {i > 0 ? (
-                      <span className="compose-crumb-sep" aria-hidden>
-                        /
-                      </span>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="compose-crumb"
-                      onClick={() => {
-                        leaveComposeThen(() => {
-                          setComposeStack((stack) => {
-                            const origin = stack[i] || null;
-                            const next = stack.slice(0, i);
-                            queueMicrotask(() =>
-                              applyComposeOrigin(origin, null),
-                            );
-                            return next;
-                          });
-                        });
-                      }}
-                    >
-                      {crumb.label || "返回"}
-                    </button>
-                  </span>
-                ))}
-                <span className="compose-crumb-sep" aria-hidden>
-                  /
-                </span>
-                <span className="compose-crumb current">{mainTitle}</span>
-              </nav>
-            ) : (
+        {mode === "reader" ? null : (
+          <div className="main-head">
+            <div className="main-head-left">
+              <button
+                type="button"
+                className="head-icon-btn"
+                title={sideExpanded ? "收起导航" : "展开导航"}
+                aria-label={sideExpanded ? "收起导航" : "展开导航"}
+                aria-expanded={sideExpanded}
+                onClick={toggleSide}
+              >
+                <IconSideToggle />
+              </button>
+              {canGoBack ? (
+                <button
+                  type="button"
+                  className="head-icon-btn"
+                  title="返回"
+                  aria-label="返回"
+                  onClick={goBack}
+                >
+                  <IconBack />
+                </button>
+              ) : null}
               <h2>{mainTitle}</h2>
-            )}
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {mode === "feed" && nav === "now" ? (
+                <button
+                  type="button"
+                  className="btn ghost icon-btn"
+                  title="添加践行"
+                  aria-label="添加践行"
+                  onClick={openPracticeCompose}
+                >
+                  <IconPlus />
+                </button>
+              ) : null}
+              {mode === "feed" && nav === "explore" ? (
+                <button
+                  type="button"
+                  className="btn ghost icon-btn"
+                  title="分享感悟"
+                  aria-label="分享感悟"
+                  onClick={openInsightCompose}
+                >
+                  <IconPlus />
+                </button>
+              ) : null}
+              {mode === "feed" && nav === "notes" ? (
+                <button
+                  type="button"
+                  className="btn ghost icon-btn"
+                  title="新念头"
+                  aria-label="新念头"
+                  onClick={openThoughtCompose}
+                >
+                  <IconPlus />
+                </button>
+              ) : null}
+            </div>
           </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {mode === "compose" ? (
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  leaveComposeThen(() => exitComposeToOrigin());
-                }}
-              >
-                返回
-              </button>
-            ) : null}
-            {mode === "reader" || mode === "author" ? (
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  if (mode === "author") {
-                    setMode(selected ? "reader" : "feed");
-                    if (!selected) syncArticleUrl("");
-                    return;
-                  }
-                  closeReader();
-                }}
-              >
-                返回
-              </button>
-            ) : null}
-            {mode === "feed" && nav === "now" ? (
-              <button
-                type="button"
-                className="btn ghost icon-btn"
-                title="添加践行"
-                aria-label="添加践行"
-                onClick={openPracticeCompose}
-              >
-                <IconPlus />
-              </button>
-            ) : null}
-            {mode === "feed" && nav === "explore" ? (
-              <button
-                type="button"
-                className="btn ghost icon-btn"
-                title="分享感悟"
-                aria-label="分享感悟"
-                onClick={openInsightCompose}
-              >
-                <IconPlus />
-              </button>
-            ) : null}
-            {mode === "feed" && nav === "notes" ? (
-              <button
-                type="button"
-                className="btn ghost icon-btn"
-                title="新念头"
-                aria-label="新念头"
-                onClick={openThoughtCompose}
-              >
-                <IconPlus />
-              </button>
-            ) : null}
-          </div>
-        </div>
+        )}
         {showPageTabs ? (
           <div className="page-tabs" role="tablist" aria-label="二级菜单">
             {pageTabs.map((t) => (
@@ -1426,10 +1716,11 @@ export default function AppShell({
         <div
           className={`main-body${
             mode === "compose" ||
+            mode === "reader" ||
             (nav === "now" && mode === "feed" && nowTab === "calendar")
               ? " main-body-flush"
               : ""
-          }`}
+          }${mode === "reader" ? " main-body-reader" : ""}`}
         >
           {loading || authLoading ? (
             <div className="loading">加载中…</div>
@@ -1599,6 +1890,12 @@ export default function AppShell({
             />
           ) : mode === "auth" ? (
             <AuthPanel
+              key={authEntry.tick}
+              initialMode={authEntry.mode}
+              onModeChange={(m) => {
+                setAuthEntry((e) => (e.mode === m ? e : { ...e, mode: m }));
+                syncUrl({ mode: "auth", authMode: m });
+              }}
               onDone={() => {
                 showToast("登录成功");
                 // 登录默认落到笔记（wasGuest sync）
@@ -1623,6 +1920,9 @@ export default function AppShell({
               onOpenAuthor={(id) => openAuthor(id || selected.ownerId)}
               onOpenArticle={(a) => openArticle(a)}
               onReadRecorded={refreshReads}
+              onToggleSide={toggleSide}
+              onBack={goBack}
+              sideExpanded={sideExpanded}
               onEdit={() => {
                 if (!selected) return;
                 openCompose(
@@ -1668,6 +1968,7 @@ export default function AppShell({
                   setMode("feed");
                   setNav("other");
                   setSideOpen(false);
+                  syncUrl({ mode: "feed", nav: "other", otherTab: "report" });
                 });
               }}
               toast={showToast}

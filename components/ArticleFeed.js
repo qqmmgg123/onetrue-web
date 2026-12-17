@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { excerpt, displayTitle } from "../lib/format";
 import { imageUrlsFromBody } from "../lib/quill-body";
 import { bodyThumbUrl, coverListUrl, mediaDisplayUrl } from "../lib/media-url";
+import { articleSharePath } from "../lib/site";
+import { authorPath } from "../lib/shell-routes";
 import UserAvatar from "./UserAvatar";
 
 /** 与 App 一致：按容器宽度决定列数，卡片按序轮流入列（瀑布流）。 */
@@ -30,63 +32,88 @@ function FeedCard({
   const moreImages = bodyImages.length - thumbs.length;
   const chapters = Number(a.chapterCount) || 0;
 
+  const href = articleSharePath(a.id);
+  const authorHref = a.ownerId ? authorPath(a.ownerId) : "";
+
+  function openArticle(e) {
+    if (
+      e.defaultPrevented ||
+      e.button !== 0 ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey
+    ) {
+      return;
+    }
+    e.preventDefault();
+    onSelect?.(a);
+  }
+
   return (
-    <div
+    <article
       className={`feed-card${hasCover ? "" : " no-cover"}${
         hasBodyImages ? " has-body-images" : ""
       }${selectedId === a.id ? " active" : ""}`}
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelect?.(a)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect?.(a);
-        }
-      }}
     >
-      {hasCover ? (
-        <div className="cover has-image">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={coverSrc}
-            alt=""
-            className="cover-img"
-            onError={(e) => {
-              const full = String(a.coverUrl || "").trim();
-              if (full && !e.currentTarget.dataset.fallback) {
-                e.currentTarget.dataset.fallback = "1";
-                e.currentTarget.src = mediaDisplayUrl(full);
-                return;
-              }
-              const card = e.currentTarget.closest(".feed-card");
-              e.currentTarget.parentElement?.remove();
-              card?.classList.add("no-cover");
-            }}
-          />
-          {a.city ? <span className="cover-city">{a.city}</span> : null}
-          {onRemove ? (
-            <button
-              type="button"
-              className="feed-remove"
-              title={removeTitle}
-              aria-label={removeTitle}
-              onClick={(e) => {
-                e.stopPropagation();
-                onRemove(a);
+      <a href={href} className="feed-card-main" onClick={openArticle}>
+        {hasCover ? (
+          <div className="cover has-image">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={coverSrc}
+              alt=""
+              className="cover-img"
+              onError={(e) => {
+                const full = String(a.coverUrl || "").trim();
+                if (full && !e.currentTarget.dataset.fallback) {
+                  e.currentTarget.dataset.fallback = "1";
+                  e.currentTarget.src = mediaDisplayUrl(full);
+                  return;
+                }
+                const card = e.currentTarget.closest(".feed-card");
+                e.currentTarget.parentElement?.remove();
+                card?.classList.add("no-cover");
               }}
-            >
-              ×
-            </button>
+            />
+            {a.city ? <span className="cover-city">{a.city}</span> : null}
+          </div>
+        ) : null}
+        <div className="body">
+          <div className="card-title">{title}</div>
+          {!hasCover && a.city ? <div className="card-city">{a.city}</div> : null}
+          <div className="card-excerpt">
+            {excerpt(a.body, hasCover ? 100 : 180)}
+          </div>
+          {hasBodyImages ? (
+            <>
+              <div className="card-thumbs">
+                {thumbs.map((u) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={u}
+                    className="card-thumb"
+                    src={bodyThumbUrl(u)}
+                    alt=""
+                    loading="lazy"
+                  />
+                ))}
+              </div>
+              {moreImages > 0 ? (
+                <div className="card-thumbs-more">还有{moreImages}张</div>
+              ) : null}
+            </>
           ) : null}
         </div>
-      ) : onRemove ? (
+      </a>
+      {onRemove ? (
         <button
           type="button"
-          className="feed-remove feed-remove-inline"
+          className={`feed-remove${hasCover ? "" : " feed-remove-inline"}`}
           title={removeTitle}
           aria-label={removeTitle}
           onClick={(e) => {
+            e.preventDefault();
             e.stopPropagation();
             onRemove(a);
           }}
@@ -94,51 +121,31 @@ function FeedCard({
           ×
         </button>
       ) : null}
-      <div className="body">
-        <div className="card-title">{title}</div>
-        {!hasCover && a.city ? <div className="card-city">{a.city}</div> : null}
-        <div className="card-excerpt">
-          {excerpt(a.body, hasCover ? 100 : 180)}
-        </div>
-        {hasBodyImages ? (
-          <>
-            <div className="card-thumbs">
-              {thumbs.map((u) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={u}
-                  className="card-thumb"
-                  src={bodyThumbUrl(u)}
-                  alt=""
-                  loading="lazy"
-                />
-              ))}
-            </div>
-            {moreImages > 0 ? (
-              <div className="card-thumbs-more">还有{moreImages}张</div>
-            ) : null}
-          </>
-        ) : null}
-        <div className="card-foot">
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              minWidth: 0,
-            }}
+      <div className="card-foot">
+        {authorHref ? (
+          <a
+            href={authorHref}
+            className="card-foot-author"
+            onClick={(e) => e.stopPropagation()}
           >
             <UserAvatar size="xs" profile={author} />
             <span className="card-foot-name">
               {author?.displayName || "作者"}
             </span>
+          </a>
+        ) : (
+          <span className="card-foot-author">
+            <UserAvatar size="xs" profile={author} />
+            <span className="card-foot-name">
+              {author?.displayName || "作者"}
+            </span>
           </span>
-          <span className="card-foot-meta">
-            {chapters > 0 ? `${chapters}章 · ` : ""}♥ {a.recommendCount || 0}
-          </span>
-        </div>
+        )}
+        <span className="card-foot-meta">
+          {chapters > 0 ? `${chapters}章 · ` : ""}♥ {a.recommendCount || 0}
+        </span>
       </div>
-    </div>
+    </article>
   );
 }
 
