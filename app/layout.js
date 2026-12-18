@@ -1,5 +1,6 @@
 import "./globals.css";
 import { rootMetadata, resolveOrigin, siteJsonLd } from "../lib/seo";
+import ImageViewerHost from "../components/ImageViewer";
 
 export const metadata = rootMetadata();
 
@@ -20,6 +21,7 @@ export default function RootLayout({ children }) {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
         <div className="app-root">{children}</div>
+        <ImageViewerHost />
       </body>
     </html>
   );

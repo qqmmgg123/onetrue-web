@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addComment,
   deleteNote,
@@ -20,6 +20,7 @@ import { authorPath } from "../lib/shell-routes";
 import { appDownloadHint, articleSharePath } from "../lib/site";
 import { useAuth } from "./AuthProvider";
 import AppConfirmDialog from "./AppConfirmDialog";
+import CommentThread from "./CommentThread";
 import CopyPractice from "./CopyPractice";
 import {
   IconBack,
@@ -33,6 +34,7 @@ import {
   IconSideToggle,
   IconStar,
 } from "./icons";
+import { openImageViewer } from "./ImageViewer";
 import QuillBodyView from "./QuillBodyView";
 import ReadAloudButton from "./ReadAloudButton";
 import UserAvatar from "./UserAvatar";
@@ -57,6 +59,10 @@ export default function ArticleReader({
   const { user, profile, isLoggedIn } = useAuth();
   const [author, setAuthor] = useState(null);
   const [comments, setComments] = useState([]);
+  const [commentsHasMore, setCommentsHasMore] = useState(false);
+  const [commentsNextOffset, setCommentsNextOffset] = useState(0);
+  const [commentsRootTotal, setCommentsRootTotal] = useState(0);
+  const [commentsLoadingMore, setCommentsLoadingMore] = useState(false);
   const [recommended, setRecommended] = useState(false);
   const [favorited, setFavorited] = useState(false);
   const [following, setFollowing] = useState(false);
@@ -75,6 +81,7 @@ export default function ArticleReader({
   const commentRefs = useRef({});
   const commentsAnchorRef = useRef(null);
   const moreRef = useRef(null);
+  const commentsLoadingRef = useRef(false);
 
   const chapters = Array.isArray(article?.chapters) ? article.chapters : [];
   const hasChapters = chapters.length > 0;
@@ -89,8 +96,17 @@ export default function ArticleReader({
       try {
         const profiles = await fetchProfiles([article.ownerId]);
         if (alive) setAuthor(profiles[article.ownerId] || null);
-        const cs = await listComments(article.id);
-        if (alive) setComments(cs);
+        const page = await listComments(article.id, {
+          offset: 0,
+          limit: 20,
+          highlightId: highlightCommentId || "",
+        });
+        if (alive) {
+          setComments(page.comments || []);
+          setCommentsHasMore(Boolean(page.hasMore));
+          setCommentsNextOffset(page.nextOffset || 20);
+          setCommentsRootTotal(page.rootTotal || 0);
+        }
         if (isLoggedIn) {
           const st = await fetchSocialStatus({
             noteId: article.id,
@@ -118,6 +134,9 @@ export default function ArticleReader({
     setCopyMode(false);
     setMoreOpen(false);
     setTocOpen(false);
+    setCommentsHasMore(false);
+    setCommentsNextOffset(0);
+    setCommentsRootTotal(0);
 
     try {
       const uid = isLoggedIn ? user?.id || "" : "";
@@ -141,7 +160,43 @@ export default function ArticleReader({
     return () => {
       alive = false;
     };
-  }, [article?.id, article?.ownerId, isLoggedIn, user?.id]);
+  }, [article?.id, article?.ownerId, isLoggedIn, user?.id, highlightCommentId]);
+
+  const loadMoreComments = useCallback(async () => {
+    if (!article?.id || !commentsHasMore || commentsLoadingRef.current) return;
+    commentsLoadingRef.current = true;
+    setCommentsLoadingMore(true);
+    try {
+      const page = await listComments(article.id, {
+        offset: commentsNextOffset,
+        limit: 20,
+      });
+      setComments((prev) => {
+        const seen = new Set((prev || []).map((c) => c.id));
+        const merged = [...(prev || [])];
+        for (const c of page.comments || []) {
+          if (!seen.has(c.id)) {
+            seen.add(c.id);
+            merged.push(c);
+          }
+        }
+        return merged;
+      });
+      setCommentsHasMore(Boolean(page.hasMore));
+      setCommentsNextOffset(page.nextOffset || commentsNextOffset + 20);
+      if (page.rootTotal) setCommentsRootTotal(page.rootTotal);
+    } catch (e) {
+      toast?.(e.message || "加载留言失败");
+    } finally {
+      commentsLoadingRef.current = false;
+      setCommentsLoadingMore(false);
+    }
+  }, [
+    article?.id,
+    commentsHasMore,
+    commentsNextOffset,
+    toast,
+  ]);
 
   useEffect(() => {
     const hid = String(highlightCommentId || "").trim();
@@ -219,8 +274,10 @@ export default function ArticleReader({
       return;
     }
     if (reply) {
+      // 两级扁平：回复挂在根留言下；点回复时仍 @ 被回的人
+      const rootId = reply.parentId || reply.id;
       setReplyTo({
-        id: reply.id,
+        id: rootId,
         authorId: reply.authorId,
         authorNickname: reply.authorNickname || "用户",
       });
@@ -251,6 +308,9 @@ export default function ArticleReader({
         c.replyToNickname = replyTo.authorNickname;
       }
       setComments((prev) => [...prev, c]);
+      if (!replyTo) {
+        setCommentsRootTotal((n) => (n > 0 ? n + 1 : 1));
+      }
       toast?.(replyTo ? "回复已发送" : "留言已发送");
       closeComposer();
       window.setTimeout(() => {
@@ -450,6 +510,12 @@ export default function ArticleReader({
                 <img
                   src={coverDisplayUrl(cover)}
                   alt=""
+                  className="zoomable-img"
+                  onClick={() =>
+                    openImageViewer(
+                      String(article.coverUrl || "").trim() || cover,
+                    )
+                  }
                   onError={(e) => {
                     const thumb = String(article.coverThumbUrl || "").trim();
                     const full = String(article.coverUrl || "").trim();
@@ -489,79 +555,29 @@ export default function ArticleReader({
                   body={article.body}
                   format={article.format}
                   showPinyin={showPinyin}
+                  zoomable
                 />
               )}
             </div>
 
             <div className="comments" ref={commentsAnchorRef}>
-              <h3>留言 {comments.length ? `(${comments.length})` : ""}</h3>
-              {comments.length === 0 ? (
-                <div className="empty" style={{ padding: "16px 0" }}>
-                  还没有留言
-                </div>
-              ) : (
-                comments.map((c) => (
-                  <div
-                    className={`comment${
-                      highlightCommentId && highlightCommentId === c.id
-                        ? " comment-highlight"
-                        : ""
-                    }`}
-                    key={c.id}
-                    ref={(el) => {
-                      if (el) commentRefs.current[c.id] = el;
-                      else delete commentRefs.current[c.id];
-                    }}
-                  >
-                    <button
-                      type="button"
-                      className="comment-avatar-hit"
-                      title="查看作者"
-                      aria-label="查看作者"
-                      disabled={!onOpenAuthor || !c.authorId}
-                      onClick={() => {
-                        if (c.authorId) onOpenAuthor?.(c.authorId);
-                      }}
-                    >
-                      <UserAvatar
-                        size="sm"
-                        name={c.authorNickname}
-                        profile={{
-                          displayName: c.authorNickname,
-                          avatarUrl: c.authorAvatarUrl,
-                        }}
-                      />
-                    </button>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="who">
-                        <button
-                          type="button"
-                          className="comment-author-hit"
-                          disabled={!onOpenAuthor || !c.authorId}
-                          onClick={() => {
-                            if (c.authorId) onOpenAuthor?.(c.authorId);
-                          }}
-                        >
-                          {c.authorNickname || "用户"}
-                        </button>
-                        <span className="when">{formatWhen(c.createdAt)}</span>
-                      </div>
-                      <div className="text">
-                        {c.replyToNickname ? `回复 ${c.replyToNickname}：` : ""}
-                        {c.body}
-                      </div>
-                      <button
-                        type="button"
-                        className="comment-reply-btn"
-                        disabled={busy}
-                        onClick={() => openComposer(c)}
-                      >
-                        回复
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
+              <CommentThread
+                comments={comments}
+                articleOwnerId={article.ownerId}
+                currentUserId={user?.id || ""}
+                highlightCommentId={highlightCommentId}
+                rootTotal={commentsRootTotal}
+                hasMore={commentsHasMore}
+                loadingMore={commentsLoadingMore}
+                onLoadMore={loadMoreComments}
+                busy={busy}
+                onOpenAuthor={onOpenAuthor}
+                onReply={openComposer}
+                onNeedLogin={onNeedLogin}
+                onCommentsChange={setComments}
+                toast={toast}
+                commentRefs={commentRefs}
+              />
             </div>
           </article>
         </div>
@@ -813,7 +829,13 @@ export default function ArticleReader({
                     onClick={() => openComposer(null)}
                   >
                     <IconComment />
-                    <em>{comments.length || article.commentCount || 0}</em>
+                    <em>
+                      {commentsRootTotal ||
+                        comments.filter((c) => !c.parentId && !c.deleted)
+                          .length ||
+                        article.commentCount ||
+                        0}
+                    </em>
                   </button>
                   <button
                     type="button"

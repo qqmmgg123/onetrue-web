@@ -204,6 +204,81 @@ export function IconCopyWrite() {
   );
 }
 
+/** 编辑 — 方框 + 笔 */
+export function IconEditStroke() {
+  return (
+    <StrokeSvg size={20}>
+      <path d="M11 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h12a1.5 1.5 0 0 0 1.5-1.5v-5" />
+      <path d="M17.6 3.9a1.8 1.8 0 0 1 2.5 2.5L12 14.5l-3.3.8.8-3.3 8.1-8.1z" />
+    </StrokeSvg>
+  );
+}
+
+/** 删除 — 垃圾桶 */
+export function IconTrash() {
+  return (
+    <StrokeSvg size={20}>
+      <path d="M4.5 6.5h15" />
+      <path d="M9.5 6.5V4.8c0-.4.3-.8.8-.8h3.4c.5 0 .8.4.8.8v1.7" />
+      <path d="M6.5 6.5l.9 12.1c.1.8.7 1.4 1.5 1.4h6.2c.8 0 1.4-.6 1.5-1.4l.9-12.1" />
+      <path d="M10 10.5v6M14 10.5v6" />
+    </StrokeSvg>
+  );
+}
+
+/** 置顶 — 图钉 */
+export function IconPin({ filled }) {
+  return (
+    <svg
+      className="stroke-icon"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      focusable="false"
+    >
+      <path d="M9 3.5h6l-1 5.5 3.5 3.5v1.5h-11v-1.5L10 9 9 3.5z" />
+      <path d="M12 14v6.5" fill="none" />
+    </svg>
+  );
+}
+
+/** 办结 — 圆圈里打勾；filled 为实心黑底白勾 */
+export function IconDoneCheck({ filled }) {
+  return (
+    <svg
+      className="stroke-icon"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      focusable="false"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r="8.5"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        fill={filled ? "currentColor" : "none"}
+      />
+      <path
+        d="m8.3 12.2 2.6 2.6 4.9-5.3"
+        stroke={filled ? "#fff" : "currentColor"}
+        strokeWidth="1.9"
+      />
+    </svg>
+  );
+}
+
 /** 留言气泡 */
 export function IconComment() {
   return (

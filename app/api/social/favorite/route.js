@@ -11,20 +11,52 @@ import { restDelete, restGet, restPost } from "../../../../lib/server/rest";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+const PAGE = 30;
+
 export async function GET(request) {
   if (!hasServerSupabase()) {
-    return NextResponse.json({ articles: [] }, { status: 503 });
+    return NextResponse.json(
+      { articles: [], hasMore: false, nextOffset: 0 },
+      { status: 503 },
+    );
   }
   const token = readAccessToken(request);
-  if (!token) return NextResponse.json({ articles: [] });
+  if (!token) {
+    return NextResponse.json({
+      articles: [],
+      hasMore: false,
+      nextOffset: 0,
+    });
+  }
   const user = await authGetUser(token);
-  if (!user?.id) return NextResponse.json({ articles: [] });
+  if (!user?.id) {
+    return NextResponse.json({
+      articles: [],
+      hasMore: false,
+      nextOffset: 0,
+    });
+  }
+  const { searchParams } = new URL(request.url);
+  const pageSize = Math.min(
+    50,
+    Math.max(1, Number(searchParams.get("limit")) || PAGE),
+  );
+  const offset = Math.max(0, Number(searchParams.get("offset")) || 0);
   const favs = await restGet(
-    `/article_favorites?select=note_id,created_at&user_id=eq.${user.id}&order=created_at.desc&limit=200`,
+    `/article_favorites?select=note_id,created_at&user_id=eq.${user.id}&order=created_at.desc&offset=${offset}&limit=${pageSize + 1}`,
     { accessToken: token },
   );
-  const ids = (favs || []).map((r) => r.note_id).filter(Boolean);
-  if (!ids.length) return NextResponse.json({ articles: [] });
+  const favList = favs || [];
+  const hasMore = favList.length > pageSize;
+  const pageFavs = favList.slice(0, pageSize);
+  const ids = pageFavs.map((r) => r.note_id).filter(Boolean);
+  if (!ids.length) {
+    return NextResponse.json({
+      articles: [],
+      hasMore: false,
+      nextOffset: offset + pageSize,
+    });
+  }
   // 删文/改类型后收藏记录仍保留；点开再提示已删除或已下架。
   const favSelect = `${ARTICLE_SELECT},kind`;
   const rows = await restGet(
@@ -72,6 +104,9 @@ export async function GET(request) {
         deleted: true,
       };
     }),
+    hasMore,
+    nextOffset: offset + pageSize,
+    pageSize,
   });
 }
 

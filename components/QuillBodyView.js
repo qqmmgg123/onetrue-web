@@ -9,6 +9,7 @@ import {
   kStoredQuill,
   plainTextFromBody,
 } from "../lib/quill-body";
+import { openImageViewer } from "./ImageViewer";
 
 function rewriteBodyImages(root, listMode) {
   if (!root || typeof window === "undefined") return;
@@ -36,7 +37,17 @@ export default function QuillBodyView({
   className = "",
   showPinyin = false,
   listMode = false,
+  zoomable = false,
 }) {
+  const onImageClick = zoomable
+    ? (e) => {
+        const img = e.target?.closest?.("img");
+        if (!img) return;
+        e.stopPropagation();
+        openImageViewer(img.dataset.rawSrc || img.getAttribute("src") || "");
+      }
+    : undefined;
+  const zoomCls = zoomable ? " zoomable" : "";
   const hostRef = useRef(null);
   const quillRef = useRef(null);
   const plain = plainTextFromBody(body, format);
@@ -98,7 +109,8 @@ export default function QuillBodyView({
   if (showPinyin) {
     return (
       <div
-        className={`quill-host quill-host-ro quill-body-view quill-body-pinyin ${className}`.trim()}
+        className={`quill-host quill-host-ro quill-body-view quill-body-pinyin${zoomCls} ${className}`.trim()}
+        onClick={onImageClick}
       >
         <div
           className="py-static-body"
@@ -110,7 +122,8 @@ export default function QuillBodyView({
 
   return (
     <div
-      className={`quill-host quill-host-ro quill-body-view ${className}`.trim()}
+      className={`quill-host quill-host-ro quill-body-view${zoomCls} ${className}`.trim()}
+      onClick={onImageClick}
     >
       {!quillReady && staticHtml ? (
         <div

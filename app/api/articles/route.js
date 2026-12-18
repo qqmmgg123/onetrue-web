@@ -8,11 +8,11 @@ import {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** GET /api/articles?city=&ownerId= */
+/** GET /api/articles?city=&ownerId=&offset=&limit= */
 export async function GET(request) {
   if (!hasServerSupabase()) {
     return NextResponse.json(
-      { error: "服务端未配置 Supabase", articles: [] },
+      { error: "服务端未配置 Supabase", articles: [], hasMore: false },
       { status: 503 },
     );
   }
@@ -21,17 +21,30 @@ export async function GET(request) {
   const city = searchParams.get("city") || "";
   const ownerId = searchParams.get("ownerId") || "";
   const accessToken = readAccessToken(request);
+  const hasOffset = searchParams.has("offset") || searchParams.has("limit");
+  const offset = Number(searchParams.get("offset") || 0);
+  const limit = Number(searchParams.get("limit") || 30);
 
   try {
-    const articles = await fetchListedArticlesServer({
+    const result = await fetchListedArticlesServer({
       city,
       ownerId,
       accessToken,
+      offset,
+      limit,
+      paginate: hasOffset,
     });
-    return NextResponse.json({ articles });
+    if (Array.isArray(result)) {
+      return NextResponse.json({ articles: result, hasMore: false });
+    }
+    return NextResponse.json(result);
   } catch (e) {
     return NextResponse.json(
-      { error: e.message || "拉取文章失败", articles: [] },
+      {
+        error: e.message || "拉取文章失败",
+        articles: [],
+        hasMore: false,
+      },
       { status: 502 },
     );
   }

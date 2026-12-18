@@ -5,21 +5,16 @@ import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, excerpt, formatWhen } from "../lib/format";
 import { imageUrlsFromBody } from "../lib/quill-body";
 import { bodyThumbUrl, coverListUrl, mediaDisplayUrl } from "../lib/media-url";
-import {
-  isRecurringFreq,
-  nextOccurrenceAfter,
-  remindAtFromOffset,
-} from "../lib/note-recur";
+import { isRecurringFreq } from "../lib/note-recur";
 import {
   truncatedBefore,
   withExdate,
 } from "../lib/recur-exceptions";
 import {
-  appendPracticeCompletion,
-  encodeCompletedOccurrences,
-  parseCompletedOccurrences,
-  removePracticeCompletion,
-} from "../lib/practice-completions";
+  practiceItemDone,
+  togglePracticeDone,
+  togglePracticePin,
+} from "../lib/practice-actions";
 import {
   PRACTICE_LIST_COMPLETED,
   PRACTICE_LIST_TODAY,
@@ -48,6 +43,9 @@ export default function MemoPanel({
   onEdit,
   onChanged,
   toast,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }) {
   const [detail, setDetail] = useState(null); // { note, occurrenceAt? }
   const [deleteAsk, setDeleteAsk] = useState(null); // { note, occurrenceAt?, mode: 'simple'|'scope' }
@@ -56,6 +54,7 @@ export default function MemoPanel({
   const [ordered, setOrdered] = useState(() => practiceListItems(notes, mode));
   const [menuId, setMenuId] = useState("");
   const menuRef = useRef(null);
+  const sentinelRef = useRef(null);
   const needAlmanac = mode === PRACTICE_LIST_TODAY;
   const [almanacReady, setAlmanacReady] = useState(!needAlmanac);
 
@@ -77,6 +76,27 @@ export default function MemoPanel({
   }, [menuId]);
 
   const list = useMemo(() => ordered, [ordered]);
+
+  // 滚动触底加载（监听 .middle-body 滚动容器）
+  useEffect(() => {
+    if (!hasMore || loadingMore || !onLoadMore) return undefined;
+    const node = sentinelRef.current;
+    if (!node) return undefined;
+    const root =
+      typeof node.closest === "function"
+        ? node.closest(".middle-body")
+        : null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          onLoadMore();
+        }
+      },
+      { root: root || null, rootMargin: "120px", threshold: 0 },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [hasMore, loadingMore, onLoadMore, list.length]);
 
   async function withModalBusy(message, fn) {
     setModalBusy(message);
@@ -157,10 +177,7 @@ export default function MemoPanel({
     const pinned = Boolean(n.pinnedAt);
     try {
       await withModalBusy(pinned ? "取消置顶…" : "置顶中…", async () => {
-        await updateNote(n.id, {
-          pinnedAt: pinned ? null : new Date().toISOString(),
-        });
-        toast?.(pinned ? "已取消置顶" : "已置顶");
+        toast?.(await togglePracticePin(n));
       });
     } catch (e) {
       toast?.(e.message || "操作失败");
@@ -168,72 +185,11 @@ export default function MemoPanel({
   }
 
   async function toggleDone(item) {
-    const n = item.note;
-    const occurrenceAt = item.occurrenceAt;
-    const recurring = isRecurringFreq(n.recurFreq) && n.scheduleAt;
     try {
       await withModalBusy(
-        mode === PRACTICE_LIST_COMPLETED || n.completedAt
-          ? "取消办结…"
-          : "办结中…",
+        practiceItemDone(item.note, mode) ? "取消办结…" : "办结中…",
         async () => {
-          if (mode === PRACTICE_LIST_COMPLETED) {
-            if (item.seriesEnded) {
-              await updateNote(n.id, { completedAt: null });
-              toast?.("已恢复系列");
-              return;
-            }
-            if (occurrenceAt) {
-              const history = removePracticeCompletion(
-                parseCompletedOccurrences(n.completedOccurrences),
-                occurrenceAt,
-              );
-              await updateNote(n.id, {
-                completedOccurrences: encodeCompletedOccurrences(history),
-              });
-              toast?.("已取消此次办结");
-              return;
-            }
-            await updateNote(n.id, { completedAt: null });
-            toast?.("已恢复");
-            return;
-          }
-
-          if (!n.completedAt && recurring) {
-            const after = occurrenceAt
-              ? new Date(occurrenceAt)
-              : new Date(n.scheduleAt);
-            const history = appendPracticeCompletion(
-              parseCompletedOccurrences(n.completedOccurrences),
-              after,
-            );
-            const encoded = encodeCompletedOccurrences(history);
-            const next = nextOccurrenceAfter(n, after);
-            if (!next) {
-              await updateNote(n.id, {
-                completedOccurrences: encoded,
-                completedAt: new Date().toISOString(),
-              });
-              toast?.("已办结");
-            } else {
-              const offset = Number(n.remindOffsetMin ?? 0);
-              const remind = remindAtFromOffset(next, offset);
-              await updateNote(n.id, {
-                completedOccurrences: encoded,
-                scheduleAt: next.toISOString(),
-                remindAt: remind ? remind.toISOString() : null,
-                completedAt: null,
-              });
-              toast?.("已办结此次");
-            }
-            return;
-          }
-
-          const done = Boolean(n.completedAt);
-          await updateNote(n.id, {
-            completedAt: done ? null : new Date().toISOString(),
-          });
-          toast?.(done ? "已恢复" : "已办结");
+          toast?.(await togglePracticeDone(item, mode));
         },
       );
     } catch (e) {
@@ -276,9 +232,10 @@ export default function MemoPanel({
 
   const detailLive = detail?.note
     ? {
+        ...detail,
         note:
-          list.find((x) => x.note.id === detail.note.id)?.note || detail.note,
-        occurrenceAt: detail.occurrenceAt,
+          notes.find((x) => String(x.id) === String(detail.note.id)) ||
+          detail.note,
       }
     : null;
 
@@ -325,79 +282,35 @@ export default function MemoPanel({
           const coverSrc = coverRaw ? coverListUrl(coverRaw) : "";
           const hasCover = Boolean(coverSrc);
           const bodyImages = imageUrlsFromBody(n.body, n.format);
-          const thumbs = bodyImages.slice(0, 3);
+          const thumbs = bodyImages.slice(0, 5);
           const moreImages = bodyImages.length - thumbs.length;
+          const summary = memoExcerpt(n);
+          const openDetail = () =>
+            setDetail({
+              note: n,
+              occurrenceAt: item.occurrenceAt,
+              itemCompletedAt: item.itemCompletedAt,
+              seriesEnded: item.seriesEnded,
+            });
           return (
             <div
               key={menuKey}
               className={`memo-feed-card${done ? " is-done" : ""}${pinned ? " is-pinned" : ""}${
                 hasCover ? " has-cover" : ""
-              }${styleTok.isDefault ? "" : " has-style"}`}
+              }${styleTok.isDefault ? "" : " has-style"}${
+                menuId === menuKey ? " menu-open" : ""
+              }`}
               style={styleTok.isDefault ? undefined : styleTok.cssVars}
             >
               <div className="memo-feed-card-row">
-                {hasCover ? (
-                  <button
-                    type="button"
-                    className="memo-cover"
-                    aria-label={title}
-                    onClick={() =>
-                      setDetail({ note: n, occurrenceAt: item.occurrenceAt })
-                    }
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={coverSrc}
-                      alt=""
-                      className="memo-cover-img"
-                      onError={(e) => {
-                        const full = String(n.coverUrl || "").trim();
-                        if (full && !e.currentTarget.dataset.fallback) {
-                          e.currentTarget.dataset.fallback = "1";
-                          e.currentTarget.src = mediaDisplayUrl(full);
-                          return;
-                        }
-                        e.currentTarget.closest(".memo-cover")?.remove();
-                      }}
-                    />
-                  </button>
-                ) : null}
                 <div className="memo-feed-card-body">
                   <div className="memo-feed-card-top">
                     <button
                       type="button"
-                      className="memo-feed-card-main"
-                      onClick={() =>
-                        setDetail({ note: n, occurrenceAt: item.occurrenceAt })
-                      }
+                      className={`memo-feed-card-title card-title${done ? " struck" : ""}`}
+                      onClick={openDetail}
                     >
-                      <div className={`card-title${done ? " struck" : ""}`}>
-                        {title}
-                      </div>
-                      <div className={`card-excerpt${done ? " struck" : ""}`}>
-                        {memoExcerpt(n)}
-                      </div>
-                      {thumbs.length > 0 ? (
-                        <>
-                          <div className="card-thumbs">
-                            {thumbs.map((u) => (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                key={u}
-                                className="card-thumb"
-                                src={bodyThumbUrl(u)}
-                                alt=""
-                                loading="lazy"
-                              />
-                            ))}
-                          </div>
-                          {moreImages > 0 ? (
-                            <div className="card-thumbs-more">
-                              还有{moreImages}张
-                            </div>
-                          ) : null}
-                        </>
-                      ) : null}
+                      {title}
                     </button>
                     <div
                       className="memo-card-more-wrap"
@@ -457,6 +370,61 @@ export default function MemoPanel({
                       ) : null}
                     </div>
                   </div>
+                  {hasCover || summary ? (
+                    <button
+                      type="button"
+                      className="memo-feed-card-media"
+                      onClick={openDetail}
+                    >
+                      {hasCover ? (
+                        <span className="memo-cover">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={coverSrc}
+                            alt=""
+                            className="memo-cover-img"
+                            onError={(e) => {
+                              const full = String(n.coverUrl || "").trim();
+                              if (full && !e.currentTarget.dataset.fallback) {
+                                e.currentTarget.dataset.fallback = "1";
+                                e.currentTarget.src = mediaDisplayUrl(full);
+                                return;
+                              }
+                              e.currentTarget.closest(".memo-cover")?.remove();
+                            }}
+                          />
+                        </span>
+                      ) : null}
+                      {summary ? (
+                        <span className={`card-excerpt${done ? " struck" : ""}`}>
+                          {summary}
+                        </span>
+                      ) : null}
+                    </button>
+                  ) : null}
+                  {thumbs.length > 0 ? (
+                    <button
+                      type="button"
+                      className="memo-feed-card-thumbs card-thumbs"
+                      onClick={openDetail}
+                    >
+                      {thumbs.map((u) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          key={u}
+                          className="card-thumb"
+                          src={bodyThumbUrl(u)}
+                          alt=""
+                          loading="lazy"
+                        />
+                      ))}
+                      {moreImages > 0 ? (
+                        <span className="card-thumbs-more">
+                          还有{moreImages}张
+                        </span>
+                      ) : null}
+                    </button>
+                  ) : null}
                   <div className="memo-card-foot-row">
                     <span className="card-foot">
                       {practiceFootTime(
@@ -512,6 +480,19 @@ export default function MemoPanel({
         <div className="empty" style={{ paddingTop: 8 }}>
           {practiceEmptyHint(mode)}
         </div>
+      ) : null}
+      {loadingMore ? (
+        <div className="middle-load-more">加载更多…</div>
+      ) : null}
+      {hasMore ? (
+        <div
+          ref={sentinelRef}
+          className="middle-load-more"
+          aria-hidden
+          style={{ height: 1, padding: 0, margin: 0, opacity: 0 }}
+        />
+      ) : list.length > 0 ? (
+        <div className="middle-load-more">没有更多了</div>
       ) : null}
         </>
       )}
@@ -578,6 +559,7 @@ export default function MemoPanel({
       {detailLive ? (
         <PracticeDetailModal
           detail={detailLive}
+          mode={mode}
           onClose={() => setDetail(null)}
           onEdit={onEdit}
           onChanged={onChanged}

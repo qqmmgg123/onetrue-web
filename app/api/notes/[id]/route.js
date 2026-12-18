@@ -273,11 +273,19 @@ export async function PATCH(request, { params }) {
     const nextParent =
       patch.parent_uuid !== undefined ? patch.parent_uuid : cur.parent_uuid;
     const isChapter = Boolean(nextParent);
-    if (nextKind !== "insight") {
+    if (nextKind === "thought") {
       listingStatus = "draft";
       patch.cover_url = "";
       patch.cover_thumb_url = "";
       patch.parent_uuid = null;
+    } else if (nextKind === "practice") {
+      // 践行可有封面；非感悟不上架
+      listingStatus = "draft";
+      patch.parent_uuid = null;
+      if (isChapter) {
+        patch.cover_url = "";
+        patch.cover_thumb_url = "";
+      }
     } else if (isChapter) {
       // 章节无封面
       patch.cover_url = "";

@@ -59,13 +59,17 @@ export async function GET(request) {
     }
     const ctype = upstream.headers.get("content-type") || "image/jpeg";
     const buf = await upstream.arrayBuffer();
-    return new NextResponse(buf, {
-      status: 200,
-      headers: {
-        "Content-Type": ctype,
-        "Cache-Control": "public, max-age=86400, immutable",
-      },
-    });
+    const headers = {
+      "Content-Type": ctype,
+      "Cache-Control": "public, max-age=86400, immutable",
+    };
+    if (request.nextUrl.searchParams.get("dl") === "1") {
+      const name =
+        target.pathname.split("/").filter(Boolean).pop() || "image.jpg";
+      headers["Content-Disposition"] =
+        `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
+    }
+    return new NextResponse(buf, { status: 200, headers });
   } catch (e) {
     return NextResponse.json(
       { error: e.message || "代理失败" },

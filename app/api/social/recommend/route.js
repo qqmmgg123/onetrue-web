@@ -1,57 +1,15 @@
 import { NextResponse } from "next/server";
 import { readAccessToken } from "../../../../lib/server/session";
 import {
-  asInt,
   authGetUser,
   hasServerSupabase,
 } from "../../../../lib/server/supabase";
-import {
-  restDelete,
-  restGet,
-  restPost,
-  restPatch,
-} from "../../../../lib/server/rest";
-import { supabaseServiceKey } from "../../../../lib/server/env";
+import { restPost } from "../../../../lib/server/rest";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-function statsOpts(token) {
-  // 计数写入优先 service role，避免经用户 JWT + 网关 PATCH 空 500
-  if (supabaseServiceKey()) return { service: true };
-  return { accessToken: token };
-}
-
-async function bump(noteId, token, delta) {
-  const id = encodeURIComponent(noteId);
-  const opts = statsOpts(token);
-  const rows = await restGet(
-    `/note_stats?select=recommend_count&note_id=eq.${id}&limit=1`,
-    opts.service ? { service: true } : { accessToken: token },
-  );
-  const row = Array.isArray(rows) ? rows[0] : rows;
-  if (!row) {
-    await restPost(
-      "/note_stats",
-      {
-        note_id: noteId,
-        view_count: 0,
-        recommend_count: Math.max(0, delta),
-        comment_count: 0,
-      },
-      { ...opts, prefer: "return=minimal" },
-    );
-    return Math.max(0, delta);
-  }
-  const next = Math.max(0, asInt(row.recommend_count) + delta);
-  await restPatch(
-    `/note_stats?note_id=eq.${id}`,
-    { recommend_count: next },
-    { ...opts, prefer: "return=minimal" },
-  );
-  return next;
-}
-
+/** POST { noteId } → { recommended, count }；计数由数据库触发器维护 */
 export async function POST(request) {
   if (!hasServerSupabase()) {
     return NextResponse.json(
@@ -70,56 +28,31 @@ export async function POST(request) {
   }
   const body = await request.json().catch(() => ({}));
   const noteId = String(body.noteId || "").trim();
-  const ownerId = String(body.ownerId || "").trim();
   if (!noteId) {
     return NextResponse.json({ error: "无效文章" }, { status: 400 });
   }
-  if (ownerId && ownerId === user.id) {
-    return NextResponse.json({ error: "不能推荐自己的文章" }, { status: 400 });
-  }
 
   try {
-    const existed = await restGet(
-      `/article_recommends?select=note_id&note_id=eq.${encodeURIComponent(noteId)}&user_id=eq.${user.id}&limit=1`,
+    const rows = await restPost(
+      "/rpc/toggle_article_recommend",
+      { p_note_id: noteId },
       { accessToken: token },
     );
-    const has = Array.isArray(existed) && existed.length > 0;
-    if (has) {
-      await restDelete(
-        `/article_recommends?note_id=eq.${encodeURIComponent(noteId)}&user_id=eq.${user.id}`,
-        { accessToken: token },
-      );
-      const count = await bump(noteId, token, -1);
-      return NextResponse.json({ recommended: false, count });
-    }
-    await restPost(
-      "/article_recommends",
-      { note_id: noteId, user_id: user.id },
-      { accessToken: token, prefer: "return=minimal" },
-    );
-    const count = await bump(noteId, token, 1);
-    if (ownerId) {
-      try {
-        await restPost(
-          "/social_notifications",
-          {
-            user_id: ownerId,
-            actor_id: user.id,
-            kind: "recommend",
-            note_id: noteId,
-            body: "推荐了你的文章",
-          },
-          { accessToken: token, prefer: "return=minimal" },
-        );
-      } catch (_) {}
-    }
-    return NextResponse.json({ recommended: true, count });
+    const r = rows && typeof rows === "object" ? rows : {};
+    return NextResponse.json({
+      recommended: Boolean(r.recommended),
+      count: Number(r.count) || 0,
+    });
   } catch (e) {
     const msg = e?.message || "推荐失败";
     console.error("[recommend]", msg, e?.code || "", e?.data || "");
-    return NextResponse.json(
-      { error: msg, code: e?.code || "" },
-      { status: e?.status && e.status < 600 ? e.status : 500 },
-    );
+    const status = /own article/i.test(msg)
+      ? 400
+      : /not found/i.test(msg)
+        ? 404
+        : e?.status && e.status < 600
+          ? e.status
+          : 502;
+    return NextResponse.json({ error: msg, code: e?.code || "" }, { status });
   }
 }

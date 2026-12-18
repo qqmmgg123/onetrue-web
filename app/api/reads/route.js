@@ -41,28 +41,45 @@ async function requireUser(request) {
   return { token, user };
 }
 
+const PAGE = 30;
+
 /** GET /api/reads — 当前登录用户云端近期阅读（游客勿调） */
 export async function GET(request) {
   const auth = await requireUser(request);
   if (auth.error) return auth.error;
   const { token, user } = auth;
+  const { searchParams } = new URL(request.url);
+  const pageSize = Math.min(
+    50,
+    Math.max(1, Number(searchParams.get("limit")) || PAGE),
+  );
+  const offset = Math.max(0, Number(searchParams.get("offset")) || 0);
   try {
     let rows;
+    const q = (select) =>
+      `/user_article_reads?select=${encodeURIComponent(select)}&user_id=eq.${user.id}&order=last_read_at.desc&offset=${offset}&limit=${pageSize + 1}`;
     try {
-      rows = await restGet(
-        `/user_article_reads?select=${encodeURIComponent(SELECT_FULL)}&user_id=eq.${user.id}&order=last_read_at.desc&limit=100`,
-        { accessToken: token },
-      );
+      rows = await restGet(q(SELECT_FULL), { accessToken: token });
     } catch (_) {
-      rows = await restGet(
-        `/user_article_reads?select=${encodeURIComponent(SELECT_FALLBACK)}&user_id=eq.${user.id}&order=last_read_at.desc&limit=100`,
-        { accessToken: token },
-      );
+      rows = await restGet(q(SELECT_FALLBACK), { accessToken: token });
     }
-    return NextResponse.json({ items: (rows || []).map(mapRow) });
+    const list = rows || [];
+    const hasMore = list.length > pageSize;
+    const page = list.slice(0, pageSize);
+    return NextResponse.json({
+      items: page.map(mapRow),
+      hasMore,
+      nextOffset: offset + pageSize,
+      pageSize,
+    });
   } catch (e) {
     return NextResponse.json(
-      { error: e.message || "加载失败", items: [] },
+      {
+        error: e.message || "加载失败",
+        items: [],
+        hasMore: false,
+        nextOffset: offset,
+      },
       { status: 502 },
     );
   }

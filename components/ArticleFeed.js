@@ -160,8 +160,12 @@ export default function ArticleFeed({
   footTimeOf,
   /** false 时不包 explore-column（外层已居中时用） */
   wrapColumn = true,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }) {
   const rootRef = useRef(null);
+  const sentinelRef = useRef(null);
   const [cols, setCols] = useState(2);
 
   useEffect(() => {
@@ -177,6 +181,24 @@ export default function ArticleFeed({
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!hasMore || !onLoadMore) return undefined;
+    const el = sentinelRef.current;
+    if (!el) return undefined;
+    const root =
+      el.closest(".main-body") ||
+      el.closest(".shell-layer") ||
+      null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onLoadMore();
+      },
+      { root, rootMargin: "160px", threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, onLoadMore, articles?.length]);
+
   const columns = useMemo(() => {
     const buckets = Array.from({ length: cols }, () => []);
     (articles || []).forEach((a, i) => {
@@ -186,7 +208,7 @@ export default function ArticleFeed({
   }, [articles, cols]);
 
   const empty = <div className="empty">{emptyText}</div>;
-  if (!articles?.length) {
+  if (!articles?.length && !loadingMore) {
     return wrapColumn ? (
       <div className="explore-column">{empty}</div>
     ) : (
@@ -194,28 +216,37 @@ export default function ArticleFeed({
     );
   }
 
-  const grid = (
-    <div
-      ref={rootRef}
-      className="feed-masonry"
-      style={{ "--feed-cols": cols }}
-    >
-      {columns.map((col, ci) => (
-        <div key={ci} className="feed-masonry-col">
-          {col.map((a) => (
-            <FeedCard
-              key={a.id}
-              a={a}
-              author={profiles?.[a.ownerId]}
-              selectedId={selectedId}
-              onSelect={onSelect}
-              onRemove={onRemove}
-              removeTitle={removeTitle}
-            />
-          ))}
-        </div>
-      ))}
+  const loadMore = hasMore || loadingMore ? (
+    <div className="feed-load-more" ref={sentinelRef}>
+      {loadingMore ? "加载更多…" : "下滑加载更多"}
     </div>
+  ) : null;
+
+  const grid = (
+    <>
+      <div
+        ref={rootRef}
+        className="feed-masonry"
+        style={{ "--feed-cols": cols }}
+      >
+        {columns.map((col, ci) => (
+          <div key={ci} className="feed-masonry-col">
+            {col.map((a) => (
+              <FeedCard
+                key={a.id}
+                a={a}
+                author={profiles?.[a.ownerId]}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                onRemove={onRemove}
+                removeTitle={removeTitle}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+      {loadMore}
+    </>
   );
 
   return wrapColumn ? (

@@ -220,14 +220,15 @@ export async function POST(request) {
     }
   }
 
-  const coverUrl =
-    kind === "insight" && !isChapter
-      ? String(body.coverUrl ?? body.cover_url ?? "").trim()
-      : "";
-  const coverThumbUrl =
-    kind === "insight" && !isChapter
-      ? String(body.coverThumbUrl ?? body.cover_thumb_url ?? "").trim()
-      : "";
+  // 感悟 / 践行可有封面；章节与念头无封面
+  const coverAllowed =
+    (kind === "insight" || kind === "practice") && !isChapter;
+  const coverUrl = coverAllowed
+    ? String(body.coverUrl ?? body.cover_url ?? "").trim()
+    : "";
+  const coverThumbUrl = coverAllowed
+    ? String(body.coverThumbUrl ?? body.cover_thumb_url ?? "").trim()
+    : "";
   const styleColor =
     kind === "practice"
       ? String(body.styleColor ?? body.style_color ?? "").trim()

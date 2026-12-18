@@ -141,12 +141,37 @@ export default function AppShell() {
   const [otherTab, setOtherTab] = useState(() => route0.otherTab || "support");
   const [query] = useState("");
   const [articles, setArticles] = useState([]);
+  const [articlesHasMore, setArticlesHasMore] = useState(false);
+  const [articlesLoadingMore, setArticlesLoadingMore] = useState(false);
+  const articlesOffsetRef = useRef(0);
+  const articlesBusyRef = useRef(false);
   const [mineArticles, setMineArticles] = useState([]);
+  const [mineHasMore, setMineHasMore] = useState(false);
+  const [mineLoadingMore, setMineLoadingMore] = useState(false);
+  const mineOffsetRef = useRef(0);
+  const mineBusyRef = useRef(false);
+  const [authorHasMore, setAuthorHasMore] = useState(false);
+  const [authorLoadingMore, setAuthorLoadingMore] = useState(false);
+  const authorOffsetRef = useRef(0);
+  const authorBusyRef = useRef(false);
   const [followArticles, setFollowArticles] = useState([]);
+  const [followHasMore, setFollowHasMore] = useState(false);
+  const [followLoadingMore, setFollowLoadingMore] = useState(false);
+  const followOffsetRef = useRef(0);
+  const followBusyRef = useRef(false);
   const [favorites, setFavorites] = useState([]);
+  const [favHasMore, setFavHasMore] = useState(false);
+  const [favLoadingMore, setFavLoadingMore] = useState(false);
+  const favOffsetRef = useRef(0);
+  const favBusyRef = useRef(false);
   // 当下：践行；念池：念头（分开拉取，避免全 kind 分页把念头挤没）
   const [notes, setNotes] = useState([]);
   const [notesLoading, setNotesLoading] = useState(false);
+  const [notesHasMore, setNotesHasMore] = useState(false);
+  const [notesLoadingMore, setNotesLoadingMore] = useState(false);
+  const notesOffsetRef = useRef(0);
+  const notesBusyRef = useRef(false);
+  const notesHasMoreRef = useRef(false);
   const [thoughtNotes, setThoughtNotes] = useState([]);
   const [thoughtsHasMore, setThoughtsHasMore] = useState(false);
   const [thoughtsLoading, setThoughtsLoading] = useState(false);
@@ -157,6 +182,14 @@ export default function AppShell() {
   const [hubLoading, setHubLoading] = useState(false);
   const [exploreLoading, setExploreLoading] = useState(false);
   const [notices, setNotices] = useState([]);
+  const [noticesHasMore, setNoticesHasMore] = useState(false);
+  const [noticesLoadingMore, setNoticesLoadingMore] = useState(false);
+  const noticesOffsetRef = useRef(0);
+  const noticesBusyRef = useRef(false);
+  const [readsHasMore, setReadsHasMore] = useState(false);
+  const [readsLoadingMore, setReadsLoadingMore] = useState(false);
+  const readsOffsetRef = useRef(0);
+  const readsBusyRef = useRef(false);
   const [profiles, setProfiles] = useState({});
   const [selected, setSelected] = useState(() =>
     bootArticle?.id ? bootArticle : null,
@@ -347,14 +380,24 @@ export default function AppShell() {
       setMode("author");
       if (authorId !== r.authorId) {
         setAuthorId(r.authorId);
-        fetchListedArticles({ ownerId: r.authorId })
-          .then((list) => {
-            setAuthorArticles(list);
-            return loadProfilesFor(list);
-          })
-          .catch(() => {});
+        setAuthorArticles([]);
+        setAuthorHasMore(false);
+        authorOffsetRef.current = 0;
         fetchProfiles([r.authorId])
           .then((map) => setProfiles((prev) => ({ ...prev, ...map })))
+          .catch(() => {});
+        fetchListedArticles({
+          ownerId: r.authorId,
+          offset: 0,
+          limit: 30,
+        })
+          .then((page) => {
+            const list = page?.articles || (Array.isArray(page) ? page : []);
+            setAuthorArticles(list);
+            setAuthorHasMore(Boolean(page?.hasMore));
+            authorOffsetRef.current = page?.nextOffset || list.length;
+            return loadProfilesFor(list);
+          })
           .catch(() => {});
       }
       return;
@@ -399,30 +442,32 @@ export default function AppShell() {
     showToast._t = window.setTimeout(() => setToast(""), 2600);
   }, []);
 
-  const refreshReads = useCallback(async () => {
-    const uid = isLoggedIn ? user?.id || "" : "";
-    if (!uid) {
-      setRecentReads([]);
-      return;
+  function articleHotScore(a) {
+    const listedAt = a?.listedAt ? new Date(a.listedAt) : null;
+    const ageHours = listedAt
+      ? Math.max(0, (Date.now() - listedAt.getTime()) / 3600000)
+      : 24 * 30;
+    const points =
+      (a?.recommendCount || 0) * 5 +
+      (a?.commentCount || 0) * 3 +
+      (a?.viewCount || 0) +
+      1;
+    return points / Math.pow(ageHours + 2, 1.5);
+  }
+
+  function mergeById(prev, next) {
+    const seen = new Set((prev || []).map((x) => x.id));
+    const out = [...(prev || [])];
+    for (const item of next || []) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
     }
-    try {
-      const cloud = await fetchMyReads();
-      replaceUserArticleReadsCache(uid, cloud);
-    } catch (_) {
-      /* 离线时用本机用户缓存 */
-    }
-    const list = listArticleReads({ userId: uid });
-    setRecentReads(list);
-    const ids = list.map((r) => r.ownerId).filter(Boolean);
-    if (ids.length) {
-      fetchProfiles(ids)
-        .then((map) => setProfiles((prev) => ({ ...prev, ...map })))
-        .catch(() => {});
-    }
-  }, [isLoggedIn, user?.id]);
+    return out;
+  }
 
   const loadProfilesFor = useCallback(async (list) => {
-    const ids = list.map((a) => a.ownerId).filter(Boolean);
+    const ids = (list || []).map((a) => a.ownerId).filter(Boolean);
     if (!ids.length) return;
     try {
       const map = await fetchProfiles(ids);
@@ -430,51 +475,240 @@ export default function AppShell() {
     } catch (_) {}
   }, []);
 
+  const refreshReads = useCallback(async () => {
+    const uid = isLoggedIn ? user?.id || "" : "";
+    if (!uid) {
+      setRecentReads([]);
+      setReadsHasMore(false);
+      readsOffsetRef.current = 0;
+      return;
+    }
+    readsBusyRef.current = true;
+    try {
+      const page = await fetchMyReads({ offset: 0, limit: 30 });
+      const cloud = page?.items || (Array.isArray(page) ? page : []);
+      replaceUserArticleReadsCache(uid, cloud);
+      setRecentReads(cloud);
+      setReadsHasMore(Boolean(page?.hasMore));
+      readsOffsetRef.current = page?.nextOffset || cloud.length;
+      await loadProfilesFor(cloud);
+    } catch (_) {
+      const list = listArticleReads({ userId: uid });
+      setRecentReads(list);
+      setReadsHasMore(false);
+    } finally {
+      readsBusyRef.current = false;
+    }
+  }, [isLoggedIn, user?.id, loadProfilesFor]);
+
+  const loadMoreReads = useCallback(async () => {
+    const uid = isLoggedIn ? user?.id || "" : "";
+    if (!uid || !readsHasMore || readsBusyRef.current) return;
+    readsBusyRef.current = true;
+    setReadsLoadingMore(true);
+    try {
+      const page = await fetchMyReads({
+        offset: readsOffsetRef.current,
+        limit: 30,
+      });
+      const batch = page?.items || [];
+      setRecentReads((prev) => {
+        const merged = mergeById(prev, batch);
+        replaceUserArticleReadsCache(uid, merged);
+        return merged;
+      });
+      setReadsHasMore(Boolean(page?.hasMore));
+      readsOffsetRef.current =
+        page?.nextOffset || readsOffsetRef.current + 30;
+      await loadProfilesFor(batch);
+    } finally {
+      readsBusyRef.current = false;
+      setReadsLoadingMore(false);
+    }
+  }, [isLoggedIn, user?.id, readsHasMore, loadProfilesFor]);
+
   const refreshExplore = useCallback(async () => {
     setExploreLoading(true);
+    articlesBusyRef.current = true;
     try {
-      const list = await fetchListedArticles();
+      const page = await fetchListedArticles({ offset: 0, limit: 30 });
+      const list = page?.articles || (Array.isArray(page) ? page : []);
+      list.sort((a, b) => articleHotScore(b) - articleHotScore(a));
       setArticles(list);
+      setArticlesHasMore(Boolean(page?.hasMore));
+      articlesOffsetRef.current = page?.nextOffset || list.length;
       await loadProfilesFor(list);
     } finally {
+      articlesBusyRef.current = false;
       setExploreLoading(false);
     }
   }, [loadProfilesFor]);
 
+  const loadMoreExplore = useCallback(async () => {
+    if (!articlesHasMore || articlesBusyRef.current) return;
+    articlesBusyRef.current = true;
+    setArticlesLoadingMore(true);
+    try {
+      const page = await fetchListedArticles({
+        offset: articlesOffsetRef.current,
+        limit: 30,
+      });
+      const batch = page?.articles || [];
+      setArticles((prev) => {
+        const merged = mergeById(prev, batch);
+        merged.sort((a, b) => articleHotScore(b) - articleHotScore(a));
+        return merged;
+      });
+      setArticlesHasMore(Boolean(page?.hasMore));
+      articlesOffsetRef.current =
+        page?.nextOffset || articlesOffsetRef.current + 30;
+      await loadProfilesFor(batch);
+    } finally {
+      articlesBusyRef.current = false;
+      setArticlesLoadingMore(false);
+    }
+  }, [articlesHasMore, loadProfilesFor]);
+
   const refreshMine = useCallback(async () => {
     if (!user?.id) {
       setMineArticles([]);
+      setMineHasMore(false);
+      mineOffsetRef.current = 0;
       return;
     }
-    const list = await fetchListedArticles({ ownerId: user.id });
-    setMineArticles(list);
-    await loadProfilesFor(list);
+    mineBusyRef.current = true;
+    try {
+      const page = await fetchListedArticles({
+        ownerId: user.id,
+        offset: 0,
+        limit: 30,
+      });
+      const list = page?.articles || (Array.isArray(page) ? page : []);
+      setMineArticles(list);
+      setMineHasMore(Boolean(page?.hasMore));
+      mineOffsetRef.current = page?.nextOffset || list.length;
+      await loadProfilesFor(list);
+    } finally {
+      mineBusyRef.current = false;
+    }
   }, [user?.id, loadProfilesFor]);
+
+  const loadMoreMine = useCallback(async () => {
+    if (!user?.id || !mineHasMore || mineBusyRef.current) return;
+    mineBusyRef.current = true;
+    setMineLoadingMore(true);
+    try {
+      const page = await fetchListedArticles({
+        ownerId: user.id,
+        offset: mineOffsetRef.current,
+        limit: 30,
+      });
+      const batch = page?.articles || [];
+      setMineArticles((prev) => mergeById(prev, batch));
+      setMineHasMore(Boolean(page?.hasMore));
+      mineOffsetRef.current =
+        page?.nextOffset || mineOffsetRef.current + 30;
+      await loadProfilesFor(batch);
+    } finally {
+      mineBusyRef.current = false;
+      setMineLoadingMore(false);
+    }
+  }, [user?.id, mineHasMore, loadProfilesFor]);
+
+  const loadAuthorPage = useCallback(
+    async (oid, { reset = true } = {}) => {
+      const id = String(oid || "").trim();
+      if (!id) return;
+      if (authorBusyRef.current) return;
+      if (!reset && !authorHasMore) return;
+      authorBusyRef.current = true;
+      if (!reset) setAuthorLoadingMore(true);
+      try {
+        const offset = reset ? 0 : authorOffsetRef.current;
+        const page = await fetchListedArticles({
+          ownerId: id,
+          offset,
+          limit: 30,
+        });
+        const batch = page?.articles || (Array.isArray(page) ? page : []);
+        setAuthorArticles((prev) => {
+          if (reset) return batch;
+          return mergeById(prev, batch);
+        });
+        setAuthorHasMore(Boolean(page?.hasMore));
+        authorOffsetRef.current = page?.nextOffset || offset + batch.length;
+        await loadProfilesFor(batch);
+      } finally {
+        authorBusyRef.current = false;
+        setAuthorLoadingMore(false);
+      }
+    },
+    [authorHasMore, loadProfilesFor],
+  );
 
   const refreshFollow = useCallback(async () => {
     if (!isLoggedIn) {
       setFollowArticles([]);
+      setFollowHasMore(false);
+      followOffsetRef.current = 0;
       return;
     }
-    const list = await fetchFollowingArticles();
-    setFollowArticles(list);
-    await loadProfilesFor(list);
+    followBusyRef.current = true;
+    try {
+      const page = await fetchFollowingArticles({ offset: 0, limit: 30 });
+      const list = page?.articles || (Array.isArray(page) ? page : []);
+      setFollowArticles(list);
+      setFollowHasMore(Boolean(page?.hasMore));
+      followOffsetRef.current = page?.nextOffset || list.length;
+      await loadProfilesFor(list);
+    } finally {
+      followBusyRef.current = false;
+    }
   }, [isLoggedIn, loadProfilesFor]);
 
-  const loadPracticeNotes = useCallback(async () => {
+  const loadMoreFollow = useCallback(async () => {
+    if (!followHasMore || followBusyRef.current) return;
+    followBusyRef.current = true;
+    setFollowLoadingMore(true);
+    try {
+      const page = await fetchFollowingArticles({
+        offset: followOffsetRef.current,
+        limit: 30,
+      });
+      const batch = page?.articles || [];
+      setFollowArticles((prev) => mergeById(prev, batch));
+      setFollowHasMore(Boolean(page?.hasMore));
+      followOffsetRef.current =
+        page?.nextOffset || followOffsetRef.current + 30;
+      await loadProfilesFor(batch);
+    } finally {
+      followBusyRef.current = false;
+      setFollowLoadingMore(false);
+    }
+  }, [followHasMore, loadProfilesFor]);
+
+  const loadPracticeNotes = useCallback(async ({ reset = false } = {}) => {
     if (!isLoggedIn) {
       setNotes([]);
+      setNotesHasMore(false);
+      notesHasMoreRef.current = false;
+      notesOffsetRef.current = 0;
       return;
     }
-    setNotesLoading(true);
+    if (notesBusyRef.current) return;
+    if (!reset && !notesHasMoreRef.current) return;
+    notesBusyRef.current = true;
+    if (reset) setNotesLoading(true);
+    else setNotesLoadingMore(true);
     try {
+      const offset = reset ? 0 : notesOffsetRef.current;
       const page = await fetchMyNotes({
         kind: "practice",
-        limit: 100,
-        offset: 0,
+        limit: 40,
+        offset,
       });
       let batch = page?.notes || (Array.isArray(page) ? page : []);
-      if (user?.id) {
+      if (reset && user?.id && offset === 0) {
         const seeded = await ensureDefaultPractices(batch, user.id, {
           createNote,
           updateNote,
@@ -484,15 +718,40 @@ export default function AppShell() {
         if (seeded) {
           const again = await fetchMyNotes({
             kind: "practice",
-            limit: 100,
+            limit: 40,
             offset: 0,
           });
           batch = again?.notes || (Array.isArray(again) ? again : []);
         }
       }
-      setNotes(batch);
+      const hasMore =
+        page && typeof page === "object" && !Array.isArray(page)
+          ? Boolean(page.hasMore)
+          : batch.length >= 40;
+      setNotes((prev) => {
+        if (reset) return batch;
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...batch.filter((n) => n?.id && !seen.has(n.id))];
+      });
+      notesOffsetRef.current = offset + batch.length;
+      notesHasMoreRef.current = hasMore;
+      setNotesHasMore(hasMore);
+      // 首屏先出一页；后台继续补全，日历不缺项
+      if (reset && hasMore) {
+        queueMicrotask(() => {
+          const pump = () => {
+            if (!notesHasMoreRef.current || notesBusyRef.current) return;
+            loadPracticeNotes({ reset: false }).then(() => {
+              if (notesHasMoreRef.current) pump();
+            });
+          };
+          pump();
+        });
+      }
     } finally {
+      notesBusyRef.current = false;
       setNotesLoading(false);
+      setNotesLoadingMore(false);
     }
   }, [isLoggedIn, user?.id]);
 
@@ -536,31 +795,92 @@ export default function AppShell() {
     }
   }, [isLoggedIn]);
 
+  const loadMoreFavorites = useCallback(async () => {
+    if (!favHasMore || favBusyRef.current) return;
+    favBusyRef.current = true;
+    setFavLoadingMore(true);
+    try {
+      const page = await fetchMyFavorites({
+        offset: favOffsetRef.current,
+        limit: 30,
+      });
+      const batch = page?.articles || [];
+      setFavorites((prev) => mergeById(prev, batch));
+      setFavHasMore(Boolean(page?.hasMore));
+      favOffsetRef.current = page?.nextOffset || favOffsetRef.current + 30;
+      await loadProfilesFor(batch);
+    } finally {
+      favBusyRef.current = false;
+      setFavLoadingMore(false);
+    }
+  }, [favHasMore, loadProfilesFor]);
+
+  const loadMoreNotices = useCallback(async () => {
+    if (!noticesHasMore || noticesBusyRef.current) return;
+    noticesBusyRef.current = true;
+    setNoticesLoadingMore(true);
+    try {
+      const page = await fetchNotifications({
+        offset: noticesOffsetRef.current,
+        limit: 30,
+      });
+      const batch = page?.notifications || [];
+      setNotices((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...batch.filter((n) => n?.id && !seen.has(n.id))];
+      });
+      setNoticesHasMore(Boolean(page?.hasMore));
+      noticesOffsetRef.current =
+        page?.nextOffset || noticesOffsetRef.current + 30;
+    } finally {
+      noticesBusyRef.current = false;
+      setNoticesLoadingMore(false);
+    }
+  }, [noticesHasMore]);
+
   const refreshHub = useCallback(async () => {
     if (!isLoggedIn) {
       setFavorites([]);
+      setFavHasMore(false);
+      favOffsetRef.current = 0;
       setNotes([]);
+      setNotesHasMore(false);
+      notesOffsetRef.current = 0;
+      notesHasMoreRef.current = false;
       setThoughtNotes([]);
       setNotices([]);
+      setNoticesHasMore(false);
+      noticesOffsetRef.current = 0;
       setThoughtsHasMore(false);
       thoughtsOffsetRef.current = 0;
       setHubLoading(false);
       return;
     }
     setHubLoading(true);
+    favBusyRef.current = true;
+    noticesBusyRef.current = true;
     try {
-      const [fav, nts] = await Promise.all([
-        fetchMyFavorites(),
-        fetchNotifications(),
+      const [favPage, ntsPage] = await Promise.all([
+        fetchMyFavorites({ offset: 0, limit: 30 }),
+        fetchNotifications({ offset: 0, limit: 30 }),
       ]);
+      const fav = favPage?.articles || (Array.isArray(favPage) ? favPage : []);
+      const nts =
+        ntsPage?.notifications || (Array.isArray(ntsPage) ? ntsPage : []);
       setFavorites(fav);
+      setFavHasMore(Boolean(favPage?.hasMore));
+      favOffsetRef.current = favPage?.nextOffset || fav.length;
       setNotices(nts);
+      setNoticesHasMore(Boolean(ntsPage?.hasMore));
+      noticesOffsetRef.current = ntsPage?.nextOffset || nts.length;
       await loadProfilesFor(fav);
       await Promise.all([
-        loadPracticeNotes(),
+        loadPracticeNotes({ reset: true }),
         loadThoughtsPage({ reset: true }),
       ]);
     } finally {
+      favBusyRef.current = false;
+      noticesBusyRef.current = false;
       setHubLoading(false);
     }
   }, [isLoggedIn, loadProfilesFor, loadPracticeNotes, loadThoughtsPage]);
@@ -960,15 +1280,14 @@ export default function AppShell() {
       setAuthorId(oid);
       setNav("explore");
       setMode("author");
+      setAuthorArticles([]);
+      setAuthorHasMore(false);
+      authorOffsetRef.current = 0;
       syncUrl({ mode: "author", nav: "explore", authorId: oid });
       try {
-        const [list, map] = await Promise.all([
-          fetchListedArticles({ ownerId: oid }),
-          fetchProfiles([oid]).catch(() => ({})),
-        ]);
-        setAuthorArticles(list);
+        const map = await fetchProfiles([oid]).catch(() => ({}));
         setProfiles((prev) => ({ ...prev, ...map }));
-        await loadProfilesFor(list);
+        await loadAuthorPage(oid, { reset: true });
       } catch (e) {
         showToast(e.message || "加载失败");
       }
@@ -1286,6 +1605,9 @@ export default function AppShell() {
           removeTitle="移除记录"
           footTimeOf={(a) => lastReadById[a.id]}
           emptyText="还没有阅读记录。去「推荐的文章」点开后会出现在这里。"
+          hasMore={readsHasMore}
+          loadingMore={readsLoadingMore}
+          onLoadMore={loadMoreReads}
           onRemove={async (a) => {
             if (!isLoggedIn) return needLogin();
             if (
@@ -1316,6 +1638,9 @@ export default function AppShell() {
           onSelect={openArticle}
           removeTitle="取消收藏"
           emptyText="还没有收藏"
+          hasMore={favHasMore}
+          loadingMore={favLoadingMore}
+          onLoadMore={loadMoreFavorites}
           onRemove={async (a) => {
             if (!isLoggedIn) return needLogin();
             if (
@@ -1344,98 +1669,122 @@ export default function AppShell() {
           selectedId={selected?.id}
           onSelect={openArticle}
           emptyText="留意作者后，这里会出现动态"
+          hasMore={followHasMore}
+          loadingMore={followLoadingMore}
+          onLoadMore={loadMoreFollow}
         />
       );
     }
     if (exploreTab === "inbox") {
       return (
         <div className="explore-column hub-main-list">
-          {notices.length === 0 ? (
+          {notices.length === 0 && !noticesLoadingMore ? (
             <div className="empty">暂无留言或回复</div>
           ) : (
-            notices.map((n) => {
-              const actorId = n.actor?.id || "";
-              return (
-                <div key={n.id} className="hub-row">
-                  <button
-                    type="button"
-                    className="hub-row-avatar"
-                    title="查看作者"
-                    aria-label="查看作者"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (actorId) openAuthor(actorId);
-                    }}
-                  >
-                    <UserAvatar size="sm" profile={n.actor} />
-                  </button>
-                  <button
-                    type="button"
-                    className="hub-row-main"
-                    onClick={async () => {
-                      if (!n.noteId) return;
-                      try {
-                        const list = await fetchListedArticles();
-                        const a = list.find((x) => x.id === n.noteId);
-                        if (a) {
-                          openArticle(a, {
-                            highlightCommentId: n.commentId || "",
-                          });
-                        } else showToast("文章可能已删除");
-                      } catch (e) {
-                        showToast(e.message || "打开失败");
-                      }
-                    }}
-                  >
-                    <div className="row-top">
-                      <span className="label">
-                        {n.actor?.displayName || "有人"}
-                      </span>
-                      <span className="action">{formatWhen(n.createdAt)}</span>
-                    </div>
-                    <div className="summary">
-                      {n.kind === "follow"
-                        ? "留意了你"
-                        : n.kind === "recommend"
-                          ? "推荐了你的文章"
-                          : n.kind === "reply"
-                            ? "回书了你"
-                            : n.kind === "comment"
-                              ? "给你的文章留了言"
-                              : n.body || n.kind}
-                      {n.noteTitle ? ` · ${n.noteTitle}` : ""}
-                      {n.body &&
-                      (n.kind === "comment" || n.kind === "reply")
-                        ? `：${n.body}`
-                        : ""}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    className="hub-row-delete"
-                    title="移除"
-                    aria-label="移除"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      if (!window.confirm("将这条提醒从留言与回复中移除？")) {
-                        return;
-                      }
-                      try {
-                        await removeNotification(n.id);
-                        setNotices((prev) =>
-                          prev.filter((x) => x.id !== n.id),
+            <>
+              {notices.map((n) => {
+                const actorId = n.actor?.id || "";
+                const isFollow = n.kind === "follow";
+                return (
+                  <div key={n.id} className="hub-row">
+                    <button
+                      type="button"
+                      className="hub-row-avatar"
+                      title="查看作者"
+                      aria-label="查看作者"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (actorId) openAuthor(actorId);
+                      }}
+                    >
+                      <UserAvatar size="sm" profile={n.actor} />
+                    </button>
+                    <button
+                      type="button"
+                      className="hub-row-main"
+                      onClick={() => {
+                        // 留意：整条进对方主页
+                        if (isFollow) {
+                          if (actorId) openAuthor(actorId);
+                          return;
+                        }
+                        if (!n.noteId) return;
+                        // openArticle 按 id 拉详情，章节也能打开；不存在时由它提示
+                        openArticle(
+                          { id: n.noteId },
+                          { highlightCommentId: n.commentId || "" },
                         );
-                        showToast("已移除");
-                      } catch (err) {
-                        showToast(err.message || "移除失败");
-                      }
-                    }}
-                  >
-                    移除
-                  </button>
-                </div>
-              );
-            })
+                      }}
+                    >
+                      <div className="row-top">
+                        <span className="label">
+                          {n.actor?.displayName || "有人"}
+                        </span>
+                        <span className="action">
+                          {formatWhen(n.createdAt)}
+                        </span>
+                      </div>
+                      <div className="summary">
+                        {n.kind === "follow"
+                          ? "留意了你"
+                          : n.kind === "recommend"
+                            ? "推荐了你的文章"
+                            : n.kind === "comment_recommend"
+                              ? "推荐了你的留言"
+                              : n.kind === "comment_removed"
+                                ? n.body || "作者删除了你的留言"
+                                : n.kind === "reply"
+                                  ? "回书了你"
+                                  : n.kind === "comment"
+                                    ? "给你的文章留了言"
+                                    : n.body || n.kind}
+                        {n.noteTitle ? ` · ${n.noteTitle}` : ""}
+                        {n.commentDeleted &&
+                        (n.kind === "comment" ||
+                          n.kind === "reply" ||
+                          n.kind === "comment_recommend")
+                          ? "：该留言已删除"
+                          : n.body &&
+                              (n.kind === "comment" ||
+                                n.kind === "reply" ||
+                                n.kind === "comment_recommend")
+                            ? `：${n.body}`
+                            : ""}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="hub-row-delete"
+                      title="移除"
+                      aria-label="移除"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (!window.confirm("将这条提醒从留言与回复中移除？")) {
+                          return;
+                        }
+                        try {
+                          await removeNotification(n.id);
+                          setNotices((prev) =>
+                            prev.filter((x) => x.id !== n.id),
+                          );
+                          showToast("已移除");
+                        } catch (err) {
+                          showToast(err.message || "移除失败");
+                        }
+                      }}
+                    >
+                      移除
+                    </button>
+                  </div>
+                );
+              })}
+              {noticesHasMore || noticesLoadingMore ? (
+                <InboxLoadMore
+                  loading={noticesLoadingMore}
+                  onLoadMore={loadMoreNotices}
+                />
+              ) : null}
+            </>
           )}
         </div>
       );
@@ -1465,6 +1814,9 @@ export default function AppShell() {
             onSelect={openArticle}
             emptyText="还没有感悟，点左侧「分享感悟」写一篇"
             wrapColumn={false}
+            hasMore={mineHasMore}
+            loadingMore={mineLoadingMore}
+            onLoadMore={loadMoreMine}
           />
         </div>
       );
@@ -1476,6 +1828,9 @@ export default function AppShell() {
         selectedId={selected?.id}
         onSelect={openArticle}
         emptyText="暂无推荐文章"
+        hasMore={articlesHasMore}
+        loadingMore={articlesLoadingMore}
+        onLoadMore={loadMoreExplore}
       />
     );
   }
@@ -2000,6 +2355,9 @@ export default function AppShell() {
                 onSelect={openArticle}
                 emptyText="此作者暂无文章"
                 wrapColumn={false}
+                hasMore={authorHasMore}
+                loadingMore={authorLoadingMore}
+                onLoadMore={() => loadAuthorPage(authorId, { reset: false })}
               />
             </div>
           ) : nav === "notes" ? (
@@ -2091,6 +2449,9 @@ export default function AppShell() {
                   await refreshHub();
                 }}
                 toast={showToast}
+                hasMore={notesHasMore}
+                loadingMore={notesLoadingMore}
+                onLoadMore={() => loadPracticeNotes({ reset: false })}
               />
             )
           ) : nav === "explore" ? (
@@ -2235,6 +2596,29 @@ export default function AppShell() {
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function InboxLoadMore({ loading, onLoadMore }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!onLoadMore) return undefined;
+    const el = ref.current;
+    if (!el) return undefined;
+    const root = el.closest(".main-body") || null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onLoadMore();
+      },
+      { root, rootMargin: "120px", threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [onLoadMore, loading]);
+  return (
+    <div className="hub-load-more" ref={ref}>
+      {loading ? "加载更多…" : "下滑加载更多"}
     </div>
   );
 }
