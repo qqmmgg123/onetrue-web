@@ -70,6 +70,12 @@ button {
   height: 100%;
 }
 
+/* 文章/作者 SEO 正文会撑高文档，最外层再出一条无用滚动条；壳层页只让内部区域滚 */
+html:has(.shell-host),
+html:has(.shell-host) body {
+  overflow: hidden;
+}
+
 .shell-layer {
   position: fixed;
   inset: 0;
