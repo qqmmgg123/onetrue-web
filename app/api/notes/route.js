@@ -10,6 +10,11 @@ import {
   mapNote,
   recurFieldsFromBody,
 } from "../../../lib/server/note-map";
+import {
+  taxonomyFromBody,
+  upsertArticleTags,
+  validateNoteWrite,
+} from "../../../lib/server/note-taxonomy";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -55,6 +60,7 @@ export async function GET(request) {
     const offsetRaw = Number(url.searchParams.get("offset") || 0);
     const kindRaw = String(url.searchParams.get("kind") || "").trim();
     const kind = kindRaw ? normalizeNoteKind(kindRaw) || kindRaw : "";
+    const pool = url.searchParams.get("pool") === "1";
     const parentUuid = String(url.searchParams.get("parentUuid") || "").trim();
     const limit = Math.min(100, Math.max(1, Number.isFinite(limitRaw) ? limitRaw : 40));
     const offset = Math.max(0, Number.isFinite(offsetRaw) ? offsetRaw : 0);
@@ -70,11 +76,18 @@ export async function GET(request) {
       `limit=${limit}`,
       `offset=${offset}`,
     ];
-    if (kind) params.push(`kind=eq.${encodeURIComponent(kind)}`);
+    if (pool) {
+      params.push("or=(kind.eq.thought,in_pool.eq.true)");
+    } else if (kind) {
+      params.push(`kind=eq.${encodeURIComponent(kind)}`);
+      if (kind === "practice" || kind === "insight") {
+        params.push("in_pool=eq.false");
+      }
+    }
     if (parentUuid) {
       params.push(`parent_uuid=eq.${encodeURIComponent(parentUuid)}`);
-    } else if (kind === "insight") {
-      // 顶层感悟列表不含章节
+    } else if (kind === "insight" && !pool) {
+      // 顶层文章列表不含章节
       params.push("parent_uuid=is.null");
     }
     const rows = await restGet(`/notes?${params.join("&")}`, {
@@ -155,8 +168,20 @@ export async function POST(request) {
   if (!text.trim() && !title) {
     return NextResponse.json({ error: "请填写标题或正文" }, { status: 400 });
   }
-  if (kind === "insight" && !String(body.title || "").trim()) {
-    return NextResponse.json({ error: "感悟必须填写标题" }, { status: 400 });
+  const tax = taxonomyFromBody(body);
+  const publishingInsight =
+    kind === "insight" && listingStatus === "listed" && !tax.inPool;
+  const writeErr = validateNoteWrite({
+    kind,
+    title: body.title,
+    body: text,
+    format,
+    board: tax.board,
+    tags: tax.tags,
+    publishing: publishingInsight,
+  });
+  if (writeErr) {
+    return NextResponse.json({ error: writeErr }, { status: 400 });
   }
 
   const recur = recurFieldsFromBody(body, { kind });
@@ -192,7 +217,7 @@ export async function POST(request) {
   if (isChapter) {
     if (kind !== "insight") {
       return NextResponse.json(
-        { error: "章节必须是感悟类型" },
+        { error: "章节必须是文章类型" },
         { status: 400 },
       );
     }
@@ -202,7 +227,7 @@ export async function POST(request) {
     );
     const parent = Array.isArray(parents) ? parents[0] : null;
     if (!parent || parent.kind !== "insight") {
-      return NextResponse.json({ error: "父感悟不存在" }, { status: 400 });
+      return NextResponse.json({ error: "父文章不存在" }, { status: 400 });
     }
     // 追加章节：若未指定 sort_order，接到末尾
     if (sortOrderRaw == null || sortOrderRaw === "") {
@@ -220,7 +245,7 @@ export async function POST(request) {
     }
   }
 
-  // 感悟 / 践行可有封面；章节与念头无封面
+  // 文章 / 践行可有封面；章节与念头无封面
   const coverAllowed =
     (kind === "insight" || kind === "practice") && !isChapter;
   const coverUrl = coverAllowed
@@ -252,8 +277,12 @@ export async function POST(request) {
     title,
     body: text,
     format,
-    listing_status: kind === "insight" ? listingStatus : "draft",
+    listing_status:
+      kind === "insight" && !tax.inPool ? listingStatus : "draft",
     city: isChapter ? "" : city,
+    board: kind === "insight" && !isChapter ? tax.board : "",
+    tags: kind === "insight" && !isChapter ? tax.tags : [],
+    in_pool: Boolean(tax.inPool),
     cover_url: coverUrl,
     cover_thumb_url: coverThumbUrl,
     style_color: styleColor,
@@ -261,7 +290,9 @@ export async function POST(request) {
     created_at: now,
     updated_at: now,
     listed_at:
-      kind === "insight" && listingStatus === "listed" ? now : null,
+      kind === "insight" && listingStatus === "listed" && !tax.inPool
+        ? now
+        : null,
     schedule_at: scheduleAt,
     schedule_end_at: scheduleEndAt,
     all_day: allDay,
@@ -302,6 +333,9 @@ export async function POST(request) {
       }
     }
     const saved = Array.isArray(rows) ? rows[0] : rows;
+    if (kind === "insight" && tax.tags.length) {
+      await upsertArticleTags(tax.tags, token);
+    }
     if (row.listing_status === "listed") {
       try {
         await restPost(

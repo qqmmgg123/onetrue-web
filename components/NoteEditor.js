@@ -4,23 +4,50 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
+import {
+  IconBold,
+  IconChapters,
+  IconClearFormat,
+  IconDivider,
+  IconFormatAa,
+  IconHeading,
+  IconImage,
+  IconListBullet,
+  IconListOrdered,
+  IconMic,
+  IconQuote,
+  IconSchedule,
+  IconSend,
+  IconUnderline,
+} from "./icons";
 import {
   createNote,
-  deleteNote,
   fetchChapters,
   updateNote,
 } from "../lib/api";
-import {
-  truncatedBefore,
-  withExdate,
-} from "../lib/recur-exceptions";
 import { apiUploadNoteImage } from "../lib/client-api";
 import { COVER_PICK_MAX_BYTES, assertPickSize } from "../lib/image-prepare";
 import { mediaDisplayUrl } from "../lib/media-url";
 import { resolveNoteTitleForSave } from "../lib/format";
+import {
+  ARTICLE_BOARDS_FALLBACK,
+  BOARD_TAG_MAX_COUNT,
+  NOTE_TITLE_MAX_CHARS,
+  TAG_MAX_CHARS,
+  boardTagUsedCount,
+  normalizeTagName,
+  noteBodyMaxChars,
+  parseNoteTags,
+  tagNameError,
+  validateBoardTags,
+  validateBodyLength,
+  validateTitleForSave,
+} from "../lib/note-limits";
 import {
   applySpanEdit,
   applySpanEditsSequential,
@@ -63,13 +90,14 @@ import {
   PRACTICE_STYLE_SWATCHES,
   normalizePracticeStyleColor,
 } from "../lib/practice-style-color";
-import AppConfirmDialog from "./AppConfirmDialog";
 import NoteAiPanel from "./NoteAiPanel";
 import PracticeScopeDialog from "./PracticeScopeDialog";
 import QuillBodyView from "./QuillBodyView";
 import QuillEditorField from "./QuillEditorField";
+import { openImageViewer } from "./ImageViewer";
 import ScheduleWhenFields from "./ScheduleWhenFields";
 import VoiceMicButton from "./VoiceMicButton";
+import VoiceWave from "./VoiceWave";
 
 function initialOffset(note, kind) {
   if (kind !== "practice") return 0;
@@ -107,7 +135,7 @@ export function kindNoun(kind) {
     case "practice":
       return "践行";
     case "insight":
-      return "感悟";
+      return "文章";
     default:
       return "念头";
   }
@@ -127,16 +155,16 @@ export function kindActionLabel(kind) {
 export function kindHint(kind) {
   switch (kind) {
     case "practice":
-      return "写下当下可践行的重要事项";
+      return "具体事项…";
     case "insight":
-      return "分享你觉察到的与感悟";
+      return "正文…";
     default:
-      return "记录你的念头和思绪";
+      return "此刻的思绪和念头…";
   }
 }
 
-function titlePlaceholder(kind) {
-  return kind === "insight" ? "标题（必填）" : "标题（可选）";
+function titlePlaceholder() {
+  return "标题";
 }
 
 function busyLabel(kind) {
@@ -155,7 +183,6 @@ const NoteEditor = forwardRef(function NoteEditor(
     note = null,
     onCreated,
     onSaved,
-    onDeleted,
     onAddChapter,
     onOpenChapter,
     onForkToKind,
@@ -186,8 +213,16 @@ const NoteEditor = forwardRef(function NoteEditor(
     isChapter ? "" : note?.coverUrl || "",
   );
   /** 本地未上传封面 File；发布时直传原图 */
-  const [coverLocalFile, setCoverLocalFile] = useState(null);
+  const [coverLocalFile, setCoverLocalFile] = useState(
+    isChapter ? null : note?.coverFile || null,
+  );
   const [coverLocalPreviewUrl, setCoverLocalPreviewUrl] = useState("");
+  const [boards, setBoards] = useState(ARTICLE_BOARDS_FALLBACK);
+  const [board, setBoard] = useState(note?.board || "insight");
+  const [tags, setTags] = useState(() => parseNoteTags(note?.tags));
+  const [boardMenuOpen, setBoardMenuOpen] = useState(false);
+  const [tagAskOpen, setTagAskOpen] = useState(false);
+  const [tagDraft, setTagDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
@@ -195,8 +230,11 @@ const NoteEditor = forwardRef(function NoteEditor(
   const [previewPayload, setPreviewPayload] = useState(null);
   const [chapters, setChapters] = useState([]);
   const [tocOpen, setTocOpen] = useState(false);
+  const [toolPanel, setToolPanel] = useState("");
+  const [wideLayout, setWideLayout] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(false);
   const [chaptersLoading, setChaptersLoading] = useState(false);
-  const [deleteAsk, setDeleteAsk] = useState(null); // null | 'simple' | 'scope'
   const [scopeAsk, setScopeAsk] = useState(null); // { title, message, resolve }
   const quillRef = useRef(null);
   const editorLocked = busy || aiBusy;
@@ -226,18 +264,86 @@ const NoteEditor = forwardRef(function NoteEditor(
   }, [note?.id, kind, isChapter]);
 
   useEffect(() => {
+    if (!coverLocalFile) {
+      setCoverLocalPreviewUrl("");
+      return undefined;
+    }
+    const url = URL.createObjectURL(coverLocalFile);
+    setCoverLocalPreviewUrl(url);
     return () => {
-      if (coverLocalPreviewUrl) {
-        try {
-          URL.revokeObjectURL(coverLocalPreviewUrl);
-        } catch (_) {}
-      }
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
     };
-  }, [coverLocalPreviewUrl]);
+  }, [coverLocalFile]);
 
   function stopMicOnKeyboard() {
     if (voiceInserting.current) return;
     micRef.current?.stopIfActive?.();
+    setVoiceOn(false);
+    setToolPanel((cur) => (cur === "voice" ? "" : cur));
+  }
+
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 861px)");
+    const sync = () => setWideLayout(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const sync = () => {
+      const covered = window.innerHeight - vv.height - vv.offsetTop;
+      setKeyboardOpen(covered > 120);
+    };
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+    };
+  }, []);
+
+  function openToolPanel(name) {
+    if (editorLocked) return;
+    if (name === "voice") {
+      setToolPanel("voice");
+      queueMicrotask(() => micRef.current?.start?.());
+      return;
+    }
+    micRef.current?.stopIfActive?.();
+    setVoiceOn(false);
+    setToolPanel(name);
+    if (name === "chapters") setTocOpen(true);
+  }
+
+  function closeToolPanel() {
+    micRef.current?.stopIfActive?.();
+    setVoiceOn(false);
+    setToolPanel("");
+  }
+
+  function addTagName(raw) {
+    const err = tagNameError(raw);
+    if (err) {
+      toast?.(err);
+      return false;
+    }
+    const name = normalizeTagName(raw);
+    if (tags.some((t) => t.toLowerCase() === name.toLowerCase())) {
+      toast?.("这个标签已经加过了");
+      return false;
+    }
+    if (boardTagUsedCount(board, [...tags, name]) > BOARD_TAG_MAX_COUNT) {
+      toast?.(`版面和标签合计最多 ${BOARD_TAG_MAX_COUNT} 个`);
+      return false;
+    }
+    setTags((prev) => [...prev, name]);
+    return true;
   }
 
   // 践行一律排期；不再提供「不排期」开关。
@@ -319,6 +425,8 @@ const NoteEditor = forwardRef(function NoteEditor(
       city: String(overrides.city ?? city ?? "").trim(),
       coverUrl: String(overrides.coverUrl ?? coverUrl ?? "").trim(),
       coverLocal: Boolean(overrides.coverLocal ?? coverLocalFile),
+      board: overrides.board ?? board,
+      tags: overrides.tags ?? tags,
       scheduleEnabled: overrides.scheduleEnabled ?? scheduleEnabled,
       scheduleLocal: overrides.scheduleLocal ?? scheduleLocal,
       scheduleEndLocal: overrides.scheduleEndLocal ?? scheduleEndLocal,
@@ -333,13 +441,8 @@ const NoteEditor = forwardRef(function NoteEditor(
   }
 
   function clearLocalCoverPreview() {
-    if (coverLocalPreviewUrl) {
-      try {
-        URL.revokeObjectURL(coverLocalPreviewUrl);
-      } catch (_) {}
-    }
-    setCoverLocalPreviewUrl("");
     setCoverLocalFile(null);
+    setCoverLocalPreviewUrl("");
   }
 
   async function pickCover() {
@@ -354,9 +457,7 @@ const NoteEditor = forwardRef(function NoteEditor(
           maxBytes: COVER_PICK_MAX_BYTES,
           label: "封面",
         });
-        clearLocalCoverPreview();
         setCoverLocalFile(file);
-        setCoverLocalPreviewUrl(URL.createObjectURL(file));
         setCoverUrl("");
         toast?.("封面已添加，发布时再上传");
       } catch (e) {
@@ -375,6 +476,21 @@ const NoteEditor = forwardRef(function NoteEditor(
     if (!baselineReady.current) return false;
     return snapshot() !== baselineRef.current;
   }
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/article-boards")
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        const list = Array.isArray(data?.boards) ? data.boards : [];
+        if (list.length) setBoards(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let tries = 0;
@@ -653,72 +769,11 @@ const NoteEditor = forwardRef(function NoteEditor(
     });
   }
 
-  function handleDelete() {
-    if (!editing || !note?.id || busy) return;
-    if (kind === "practice" && isRecurringFreq(note.recurFreq)) {
-      setDeleteAsk("scope");
-      return;
-    }
-    setDeleteAsk("simple");
-  }
-
-  async function runConfirmedDelete(delMode = "all") {
-    if (!editing || !note?.id) return;
-    setDeleteAsk(null);
-    setBusyMessage("正在删除…");
-    setBusy(true);
-    try {
-      const at = note.scheduleAt ? new Date(note.scheduleAt) : new Date();
-      if (
-        kind === "practice" &&
-        isRecurringFreq(note.recurFreq) &&
-        delMode !== "all"
-      ) {
-        if (delMode === "one") {
-          await updateNote(note.id, {
-            recurExceptions: withExdate(note.recurExceptions, at),
-          });
-        } else if (delMode === "following") {
-          const untilDay = new Date(
-            at.getFullYear(),
-            at.getMonth(),
-            at.getDate() - 1,
-            23,
-            59,
-            59,
-            999,
-          );
-          const start = note.scheduleAt ? new Date(note.scheduleAt) : null;
-          if (start && start.getTime() >= at.getTime()) {
-            await deleteNote(note.id);
-          } else {
-            await updateNote(note.id, {
-              recurUntil: untilDay.toISOString(),
-              recurCount: null,
-              recurExceptions: truncatedBefore(note.recurExceptions, at),
-            });
-          }
-        }
-      } else {
-        await deleteNote(note.id);
-      }
-      toast?.("已删除");
-      onDeleted?.(note);
-    } catch (e) {
-      toast?.(e.message || "删除失败");
-    } finally {
-      setBusy(false);
-      setBusyMessage("");
-    }
-  }
-
-  function mapScopeToDelMode(scope) {
-    if (scope === "thisOnly") return "one";
-    if (scope === "thisAndFollowing") return "following";
-    return "all";
-  }
-
-  async function handleSave({ silentEmpty = false, skipNavigate = false } = {}) {
+  async function handleSave({
+    silentEmpty = false,
+    skipNavigate = false,
+    stash = false,
+  } = {}) {
     const ops = bodyOps ?? quillRef.current?.getOps?.() ?? null;
     const storedBody =
       ops != null
@@ -737,9 +792,34 @@ const NoteEditor = forwardRef(function NoteEditor(
       toast?.(`请填写标题或正文`);
       throw new Error("请填写标题或正文");
     }
-    if (kind === "insight" && !String(title).trim()) {
-      toast?.("感悟必须填写标题");
-      throw new Error("标题必填");
+    const titleErr = validateTitleForSave({
+      kind,
+      title,
+      publishing: kind === "insight" && !stash,
+    });
+    if (titleErr) {
+      toast?.(titleErr);
+      throw new Error(titleErr);
+    }
+    const bodyErr = validateBodyLength({
+      kind,
+      body: storedBody,
+      format: kStoredQuill,
+    });
+    if (bodyErr) {
+      toast?.(bodyErr);
+      throw new Error(bodyErr);
+    }
+    if (kind === "insight" && !isChapter) {
+      const taxErr = validateBoardTags({
+        board,
+        tags,
+        publishing: !stash,
+      });
+      if (taxErr) {
+        toast?.(taxErr);
+        throw new Error(taxErr);
+      }
     }
 
     // 重复系列先问作用域，再进 busy，避免弹层被锁死
@@ -790,7 +870,10 @@ const NoteEditor = forwardRef(function NoteEditor(
         city: isChapter ? "" : city,
         coverUrl: nextCoverUrl,
         coverThumbUrl: "",
-        listingStatus: kind === "insight" ? "listed" : "draft",
+        listingStatus: kind === "insight" && !stash ? "listed" : "draft",
+        board: kind === "insight" && !isChapter ? board : "",
+        tags: kind === "insight" && !isChapter ? tags : [],
+        inPool: Boolean(stash),
       };
       if (isChapter) {
         payload.parentUuid = parentUuid;
@@ -960,11 +1043,15 @@ const NoteEditor = forwardRef(function NoteEditor(
         setTitle(resolvedTitle);
       }
       toast?.(
-        editing
-          ? `已${kindActionLabel(kind)}`
-          : kind === "thought"
-            ? "已保存"
-            : `已${kindActionLabel(kind)}`,
+        stash
+          ? note?.id && !note?.inPool
+            ? "已放入念池"
+            : "已暂存到念池"
+          : editing
+            ? `已${kindActionLabel(kind)}`
+            : kind === "thought"
+              ? "已保存"
+              : `已${kindActionLabel(kind)}`,
       );
       // 用落库标题 + 当前正文采基线，避免 setTitle 异步导致「已保存仍脏」
       markClean({
@@ -992,18 +1079,84 @@ const NoteEditor = forwardRef(function NoteEditor(
     async save() {
       return handleSave({ skipNavigate: true });
     },
+    async stash() {
+      return handleSave({ skipNavigate: true, stash: true });
+    },
+    leaveKind() {
+      if (kind !== "insight" && kind !== "practice") return "stash";
+      if (isChapter) return "update";
+      if (!note?.id || note?.inPool) return "stash";
+      return "update";
+    },
   }));
 
   const action = kindActionLabel(kind);
+  const canEditCover =
+    (kind === "insight" || kind === "practice") && !isChapter;
+  const hasCover = Boolean(coverLocalPreviewUrl || coverUrl);
+  const [headSlot, setHeadSlot] = useState(null);
+
+  useLayoutEffect(() => {
+    setHeadSlot(document.getElementById("compose-head-actions"));
+  }, []);
+
+  const coverActions = canEditCover ? (
+    <>
+      <button
+        type="button"
+        className="compose-mini-btn"
+        disabled={editorLocked}
+        onClick={pickCover}
+      >
+        + 封面
+      </button>
+    </>
+  ) : null;
 
   return (
     <div
-      className={`note-editor-split${AI_ASSISTANT_ENABLED ? "" : " solo"}`}
+      className={`note-editor-split compose-editor${AI_ASSISTANT_ENABLED ? "" : " solo"}`}
     >
       <div className="note-editor-col">
-      <div className="note-editor-main-scroll">
-      <div className="panel note-editor-main">
-        <div className="field">
+      {headSlot && coverActions ? createPortal(coverActions, headSlot) : null}
+      <div className="compose-stage">
+        {canEditCover && hasCover ? (
+          <div className="compose-cover-thumb">
+            <button
+              type="button"
+              className="compose-cover-thumb-btn"
+              onClick={() =>
+                openImageViewer(coverLocalPreviewUrl || coverUrl, {
+                  download: false,
+                })
+              }
+              aria-label="查看封面"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={coverLocalPreviewUrl || mediaDisplayUrl(coverUrl)}
+                alt="封面"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+            </button>
+            <button
+              type="button"
+              className="compose-cover-clear"
+              disabled={editorLocked}
+              aria-label="清除封面"
+              onClick={() => {
+                clearLocalCoverPreview();
+                setCoverUrl("");
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
+
+        <div className="compose-title-field">
           <input
             value={title}
             disabled={editorLocked}
@@ -1011,119 +1164,14 @@ const NoteEditor = forwardRef(function NoteEditor(
               setTitle(e.target.value);
               stopMicOnKeyboard();
             }}
-            placeholder={titlePlaceholder(kind)}
+            placeholder={titlePlaceholder()}
+            maxLength={NOTE_TITLE_MAX_CHARS}
             aria-label="标题"
           />
         </div>
+        <div className="compose-rule" aria-hidden />
 
-        {(kind === "insight" || kind === "practice") && !isChapter ? (
-          <div className="field article-cover-field">
-            <label>封面（先本地预览，发布时上传；不超过 5MB）</label>
-            <div className="article-cover-picker">
-              {coverLocalPreviewUrl || coverUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={
-                    coverLocalPreviewUrl || mediaDisplayUrl(coverUrl)
-                  }
-                  alt="封面"
-                  className="article-cover-preview"
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                    const fallback = e.currentTarget.nextElementSibling;
-                    if (fallback) fallback.hidden = false;
-                  }}
-                />
-              ) : null}
-              <div
-                className="article-cover-empty"
-                hidden={Boolean(coverLocalPreviewUrl || coverUrl)}
-              >
-                未设置封面
-              </div>
-              <div className="article-cover-actions">
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={editorLocked}
-                  onClick={pickCover}
-                >
-                  {coverLocalPreviewUrl || coverUrl
-                    ? "更换封面"
-                    : "添加封面"}
-                </button>
-                {coverLocalPreviewUrl || coverUrl ? (
-                  <button
-                    type="button"
-                    className="btn ghost"
-                    disabled={editorLocked}
-                    onClick={() => {
-                      clearLocalCoverPreview();
-                      setCoverUrl("");
-                    }}
-                  >
-                    清除
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {kind === "insight" && !isChapter ? (
-          <div className="field insight-chapters-field">
-            <div className="insight-chapters-bar">
-              <button
-                type="button"
-                className="btn ghost"
-                disabled={editorLocked}
-                onClick={() => {
-                  if (!note?.id) {
-                    toast?.("请先保存感悟，再添加章节");
-                    return;
-                  }
-                  onAddChapter?.(note);
-                }}
-              >
-                添加章节
-              </button>
-              {chapters.length > 0 ? (
-                <button
-                  type="button"
-                  className="btn ghost"
-                  disabled={editorLocked || chaptersLoading}
-                  onClick={() => setTocOpen((v) => !v)}
-                >
-                  {tocOpen ? "收起目录" : `目录（${chapters.length}）`}
-                </button>
-              ) : null}
-            </div>
-            {tocOpen && chapters.length > 0 ? (
-              <ol className="insight-chapter-toc">
-                {chapters.map((c, i) => (
-                  <li key={c.id}>
-                    <button
-                      type="button"
-                      className="insight-chapter-toc-item"
-                      disabled={editorLocked}
-                      onClick={() => onOpenChapter?.(c, note)}
-                    >
-                      <span className="idx">{i + 1}</span>
-                      <span className="ttl">{c.title}</span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            ) : null}
-            {kind === "insight" && !isChapter && chapters.length > 0 ? (
-              <p className="hint" style={{ marginTop: 8 }}>
-                有章节时，本篇正文可作为简介 / 序言；读者从目录进入各章。
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="field">
+        <div className="compose-body">
           <div className="quill-with-mic">
             <QuillEditorField
               ref={quillRef}
@@ -1140,36 +1188,71 @@ const NoteEditor = forwardRef(function NoteEditor(
                 stopMicOnKeyboard();
               }}
             />
-            {!editorLocked ? (
-              <div className="quill-mic-fab">
-                <VoiceMicButton
-                  ref={micRef}
-                  toast={toast}
-                  onText={(t) => {
-                    voiceInserting.current = true;
-                    try {
-                      quillRef.current?.insertText?.(t);
-                    } finally {
-                      queueMicrotask(() => {
-                        voiceInserting.current = false;
-                      });
-                    }
-                  }}
-                />
-              </div>
-            ) : null}
           </div>
         </div>
 
-        {kind === "practice" ? (
-          <div
-            className="schedule-opts"
-            style={
-              editorLocked
-                ? { opacity: 0.55, pointerEvents: "none" }
-                : undefined
-            }
-          >
+        {toolPanel === "chapters" && kind === "insight" && !isChapter ? (
+          <div className={`compose-tool-panel insight-chapters-field${(tocOpen || wideLayout) && chapters.length > 0 ? " toc-open" : ""}`}>
+            <div className="insight-chapters-bar">
+              <button
+                type="button"
+                className="compose-mini-btn"
+                disabled={editorLocked}
+                onClick={() => {
+                  if (!note?.id) {
+                    toast?.("请先保存文章，再添加章节");
+                    return;
+                  }
+                  onAddChapter?.(note);
+                }}
+              >
+                添加章节
+              </button>
+              {chapters.length > 0 && !wideLayout ? (
+                <button
+                  type="button"
+                  className="compose-mini-btn"
+                  disabled={editorLocked || chaptersLoading}
+                  onClick={() => setTocOpen((v) => !v)}
+                >
+                  {tocOpen ? "收起目录" : "目录"}
+                </button>
+              ) : null}
+            </div>
+            {(tocOpen || wideLayout) && chapters.length > 0 ? (
+              <ol className="insight-chapter-toc">
+                {chapters.map((c, i) => (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      className="insight-chapter-toc-item"
+                      disabled={editorLocked}
+                      onClick={() => onOpenChapter?.(c, note)}
+                    >
+                      <span className="idx">{i + 1}</span>
+                      <span className="ttl">{c.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            ) : null}
+            <div className="compose-panel-cancel">
+              <button type="button" className="btn ghost" onClick={closeToolPanel}>
+                取消
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {toolPanel === "schedule" && kind === "practice" ? (
+          <div className="compose-tool-panel schedule-opts">
+            <div
+              style={
+                editorLocked
+                  ? { opacity: 0.55, pointerEvents: "none" }
+                  : undefined
+              }
+            >
             <p className="hint" style={{ margin: "0 0 8px" }}>
               践行须排期到日历
             </p>
@@ -1452,14 +1535,291 @@ const NoteEditor = forwardRef(function NoteEditor(
                 </div>
               )}
             </div>
+            </div>
+            <div className="compose-panel-cancel">
+              <button type="button" className="btn ghost" onClick={closeToolPanel}>
+                取消
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {toolPanel === "format" ? (
+          <div className="compose-tool-panel compose-format-panel">
+            <div className="compose-format-grid">
+            {[
+              ["header", "标题", IconHeading],
+              ["bold", "粗体", IconBold],
+              ["ordered", "有序列表", IconListOrdered],
+              ["bullet", "无序列表", IconListBullet],
+              ["underline", "下划线", IconUnderline],
+              ["blockquote", "引用", IconQuote],
+            ].map(([id, label, Icon]) => {
+              const fmt = quillRef.current?.getFormat?.() || {};
+              const on =
+                id === "header"
+                  ? fmt.header === 1
+                  : id === "ordered"
+                    ? fmt.list === "ordered"
+                    : id === "bullet"
+                      ? fmt.list === "bullet"
+                      : Boolean(fmt[id]);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`compose-format-row${on ? " on" : ""}`}
+                  onClick={() => {
+                    quillRef.current?.toggleFormat?.(id);
+                    setBodyOps(quillRef.current?.getOps?.() || bodyOps);
+                  }}
+                >
+                  <Icon />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className="compose-format-row"
+              onClick={() => quillRef.current?.insertDivider?.()}
+            >
+              <IconDivider />
+              <span>分割线</span>
+            </button>
+            <button
+              type="button"
+              className="compose-format-row"
+              onClick={() => quillRef.current?.clearFormat?.()}
+            >
+              <IconClearFormat />
+              <span>清除格式</span>
+            </button>
+            </div>
+            <div className="compose-panel-cancel">
+              <button type="button" className="btn ghost" onClick={closeToolPanel}>
+                取消
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {toolPanel === "voice" ? (
+          <div className="compose-tool-panel compose-voice-panel">
+            <VoiceWave active={voiceOn} />
+            <p className="compose-voice-hint">{voiceOn ? "正在听…" : "准备听写"}</p>
+            <div className="compose-voice-engine" hidden>
+              <VoiceMicButton
+                ref={micRef}
+                toast={toast}
+                onActiveChange={(on) => {
+                  setVoiceOn(on);
+                  if (!on && voiceOn) {
+                    setToolPanel((cur) => (cur === "voice" ? "" : cur));
+                  }
+                }}
+                onText={(t) => {
+                  voiceInserting.current = true;
+                  try {
+                    quillRef.current?.insertText?.(t);
+                  } finally {
+                    queueMicrotask(() => {
+                      voiceInserting.current = false;
+                    });
+                  }
+                }}
+              />
+            </div>
+            <div className="compose-panel-cancel">
+              <button type="button" className="btn ghost" onClick={closeToolPanel}>
+                取消
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {toolPanel === "board" && kind === "insight" && !isChapter ? (
+          <div className={`compose-tool-panel compose-tax-bar${boardMenuOpen ? " menu-open" : ""}`}>
+            <div className="compose-tax-row">
+              <span className="compose-tax-label">发布到</span>
+              <div className="compose-board-pick">
+                <button
+                  type="button"
+                  className="compose-chip on"
+                  disabled={editorLocked}
+                  onClick={() => setBoardMenuOpen((v) => !v)}
+                >
+                  {(boards.find((b) => b.id === board) || {}).name || "选择版面"} ▾
+                </button>
+                {boardMenuOpen ? (
+                  <div className="compose-board-menu" role="listbox">
+                    {boards.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        className={b.id === board ? "on" : ""}
+                        onClick={() => {
+                          setBoard(b.id);
+                          setBoardMenuOpen(false);
+                        }}
+                      >
+                        {b.name}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              {tags.map((t) => (
+                <span key={t} className="compose-chip">
+                  <span>{t}</span>
+                  <button
+                    type="button"
+                    className="compose-chip-x"
+                    disabled={editorLocked}
+                    aria-label={`移除标签 ${t}`}
+                    title="移除标签"
+                    onClick={() =>
+                      setTags((prev) => prev.filter((x) => x !== t))
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="compose-recommend">
+              <span className="compose-tax-label">推荐标签（点击添加）</span>
+              <div className="compose-tax-row">
+                {["修行", "情感", "人生", "佛教"]
+                  .filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase()))
+                  .map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className="compose-chip"
+                      disabled={editorLocked}
+                      onClick={() => addTagName(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+              </div>
+            </div>
+            <input
+              className="compose-tag-input"
+              value={tagDraft}
+              maxLength={TAG_MAX_CHARS}
+              placeholder="添加标签..."
+              disabled={editorLocked}
+              onChange={(e) => setTagDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (addTagName(tagDraft)) setTagDraft("");
+                }
+              }}
+            />
+            <div className="compose-panel-actions">
+              <button type="button" className="btn ghost" onClick={closeToolPanel}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={editorLocked}
+                onClick={() => {
+                  if (addTagName(tagDraft)) setTagDraft("");
+                }}
+              >
+                添加 {boardTagUsedCount(board, tags)}/{BOARD_TAG_MAX_COUNT}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {!toolPanel && !(keyboardOpen && !wideLayout) ? (
+          <div className={`compose-tool-rail${wideLayout ? " wide" : ""}`}>
+            <button type="button" onClick={() => openToolPanel("format")}><IconFormatAa />格式</button>
+            <button type="button" onClick={() => quillRef.current?.pickImage?.()}><IconImage />图片</button>
+            {kind === "insight" && !isChapter ? (
+              <button type="button" onClick={() => openToolPanel("board")}><IconSend />版面</button>
+            ) : null}
+            {kind === "insight" && !isChapter ? (
+              <button type="button" onClick={() => openToolPanel("chapters")}><IconChapters />章节</button>
+            ) : null}
+            {kind === "practice" ? (
+              <button type="button" onClick={() => openToolPanel("schedule")}><IconSchedule />排期</button>
+            ) : null}
+            <button type="button" onClick={() => openToolPanel("voice")}><IconMic />语音</button>
           </div>
         ) : null}
 
       </div>
-      </div>
 
+      {(!toolPanel || wideLayout) && !(keyboardOpen && !toolPanel) ? (
       <div className="note-editor-dock" role="toolbar" aria-label="编辑操作">
         <div className="note-editor-dock-inner">
+          {!isChapter && kind !== "practice" ? (
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={busy || aiBusy || !onForkToKind}
+              onClick={() => {
+                const ops = quillRef.current?.getOps?.() ?? bodyOps;
+                const stored =
+                  ops != null
+                    ? bodyToStorage(ops)
+                    : String(bodySeed || "") ||
+                      bodyToStorage([{ insert: "\n" }]);
+                onForkToKind?.({
+                  kind: "practice",
+                  title,
+                  body: stored,
+                  format: kStoredQuill,
+                  coverUrl: String(coverUrl || "").trim(),
+                  coverFile: coverLocalFile || null,
+                });
+              }}
+            >
+              <IconSchedule size={16} /> 排期
+            </button>
+          ) : null}
+          {!isChapter && kind !== "insight" ? (
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={busy || aiBusy || !onForkToKind}
+              onClick={() => {
+                const ops = quillRef.current?.getOps?.() ?? bodyOps;
+                const stored =
+                  ops != null
+                    ? bodyToStorage(ops)
+                    : String(bodySeed || "") ||
+                      bodyToStorage([{ insert: "\n" }]);
+                onForkToKind?.({
+                  kind: "insight",
+                  title,
+                  body: stored,
+                  format: kStoredQuill,
+                  coverUrl: String(coverUrl || "").trim(),
+                  coverFile: coverLocalFile || null,
+                });
+              }}
+            >
+              <IconSend size={16} /> 发文
+            </button>
+          ) : null}
+          <div className="note-editor-dock-spacer" />
+          {(kind === "insight" || kind === "practice") && !isChapter ? (
+            <button
+              className="btn ghost"
+              type="button"
+              disabled={busy || aiBusy}
+              onClick={() => handleSave({ stash: true }).catch(() => {})}
+            >
+              {!note?.id || note?.inPool ? "暂存念池" : "放入念池"}
+            </button>
+          ) : null}
           {kind === "insight" ? (
             <button
               className="btn ghost"
@@ -1479,7 +1839,7 @@ const NoteEditor = forwardRef(function NoteEditor(
                   format: kStoredQuill,
                 });
                 setPreviewPayload({
-                  title: resolved || String(title || "").trim() || "感悟",
+                  title: resolved || String(title || "").trim() || "文章",
                   body: stored,
                   coverUrl: coverLocalPreviewUrl
                     ? coverLocalPreviewUrl
@@ -1500,65 +1860,9 @@ const NoteEditor = forwardRef(function NoteEditor(
           >
             {busy ? busyLabel(kind) : action}
           </button>
-          {editing ? (
-            <button
-              className="btn ghost"
-              type="button"
-              disabled={busy || aiBusy}
-              onClick={() => handleDelete()}
-            >
-              删除
-            </button>
-          ) : null}
-          <div className="note-editor-dock-spacer" />
-          {!isChapter && kind !== "insight" ? (
-            <button
-              className="btn ghost"
-              type="button"
-              disabled={busy || aiBusy || !onForkToKind}
-              onClick={() => {
-                const ops = quillRef.current?.getOps?.() ?? bodyOps;
-                const stored =
-                  ops != null
-                    ? bodyToStorage(ops)
-                    : String(bodySeed || "") ||
-                      bodyToStorage([{ insert: "\n" }]);
-                onForkToKind?.({
-                  kind: "insight",
-                  title,
-                  body: stored,
-                  format: kStoredQuill,
-                });
-              }}
-            >
-              分享到感悟
-            </button>
-          ) : null}
-          {!isChapter && kind !== "practice" ? (
-            <button
-              className="btn ghost"
-              type="button"
-              disabled={busy || aiBusy || !onForkToKind}
-              onClick={() => {
-                const ops = quillRef.current?.getOps?.() ?? bodyOps;
-                const stored =
-                  ops != null
-                    ? bodyToStorage(ops)
-                    : String(bodySeed || "") ||
-                      bodyToStorage([{ insert: "\n" }]);
-                onForkToKind?.({
-                  kind: "practice",
-                  title,
-                  body: stored,
-                  format: kStoredQuill,
-                });
-              }}
-            >
-              安排到践行
-            </button>
-          ) : null}
         </div>
       </div>
+      ) : null}
       </div>
 
       {busy ? (
@@ -1569,25 +1873,6 @@ const NoteEditor = forwardRef(function NoteEditor(
           </div>
         </div>
       ) : null}
-
-      <AppConfirmDialog
-        open={deleteAsk === "simple"}
-        title="确定要删除吗？"
-        message={`删除「${(title || "").trim() || kindNoun(kind)}」后将无法恢复。`}
-        confirmLabel="确定"
-        tone="danger"
-        busy={busy}
-        onCancel={() => setDeleteAsk(null)}
-        onConfirm={() => runConfirmedDelete("all")}
-      />
-
-      <PracticeScopeDialog
-        open={deleteAsk === "scope"}
-        title="删除周期践行"
-        message={`「${(title || "").trim() || kindNoun(kind)}」是周期系列，要删除哪一种？`}
-        onCancel={() => setDeleteAsk(null)}
-        onPick={(scope) => runConfirmedDelete(mapScopeToDelMode(scope))}
-      />
 
       <PracticeScopeDialog
         open={Boolean(scopeAsk)}
@@ -1602,6 +1887,85 @@ const NoteEditor = forwardRef(function NoteEditor(
           setScopeAsk(null);
         }}
       />
+
+      {tagAskOpen ? (
+        <div
+          className="leave-dialog-backdrop"
+          role="presentation"
+          onClick={() => setTagAskOpen(false)}
+        >
+          <div
+            className="leave-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="添加标签"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3>添加标签</h3>
+            <input
+              value={tagDraft}
+              maxLength={TAG_MAX_CHARS}
+              placeholder="填写标签名，不能有空格"
+              autoFocus
+              onChange={(e) => setTagDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  const err = tagNameError(tagDraft);
+                  if (err) {
+                    toast?.(err);
+                    return;
+                  }
+                  const name = normalizeTagName(tagDraft);
+                  if (tags.some((t) => t.toLowerCase() === name.toLowerCase())) {
+                    toast?.("这个标签已经加过了");
+                    return;
+                  }
+                  if (boardTagUsedCount(board, [...tags, name]) > BOARD_TAG_MAX_COUNT) {
+                    toast?.(`版面和标签合计最多 ${BOARD_TAG_MAX_COUNT} 个`);
+                    return;
+                  }
+                  setTags((prev) => [...prev, name]);
+                  setTagAskOpen(false);
+                }
+              }}
+            />
+            <div className="leave-dialog-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const err = tagNameError(tagDraft);
+                  if (err) {
+                    toast?.(err);
+                    return;
+                  }
+                  const name = normalizeTagName(tagDraft);
+                  if (tags.some((t) => t.toLowerCase() === name.toLowerCase())) {
+                    toast?.("这个标签已经加过了");
+                    return;
+                  }
+                  if (boardTagUsedCount(board, [...tags, name]) > BOARD_TAG_MAX_COUNT) {
+                    toast?.(`版面和标签合计最多 ${BOARD_TAG_MAX_COUNT} 个`);
+                    return;
+                  }
+                  setTags((prev) => [...prev, name]);
+                  setTagAskOpen(false);
+                }}
+              >
+                添加
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setTagAskOpen(false)}
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {previewOpen && previewPayload ? (
         <div

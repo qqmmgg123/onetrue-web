@@ -2,16 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mediaDisplayUrl, rewriteLegacyMediaUrl, stripImageProcess } from "../lib/media-url";
+import { IconClose, IconDownload, IconMinus, IconPlus } from "./icons";
 
 const EVENT = "tihu:image-viewer";
 const MIN_SCALE = 1;
 const MAX_SCALE = 5;
 
-/** 全屏看原图（去掉七牛缩放参数）。任何页面直接调用即可。 */
-export function openImageViewer(src) {
+/** 全屏看原图（去掉七牛缩放参数）。任何页面直接调用即可；编辑页传 `{ download: false }`。 */
+export function openImageViewer(src, { download = true } = {}) {
   const raw = String(src || "").trim();
   if (!raw || typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: { src: raw } }));
+  window.dispatchEvent(
+    new CustomEvent(EVENT, { detail: { src: raw, download } }),
+  );
 }
 
 export function originalImageUrl(src) {
@@ -34,6 +37,7 @@ export default function ImageViewerHost() {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [downloading, setDownloading] = useState(false);
+  const [canDownload, setCanDownload] = useState(true);
   const drag = useRef(null);
 
   const reset = useCallback(() => {
@@ -51,6 +55,7 @@ export default function ImageViewerHost() {
       const raw = e?.detail?.src || "";
       if (!raw) return;
       reset();
+      setCanDownload(e.detail.download !== false);
       setSrc(originalImageUrl(raw));
     };
     window.addEventListener(EVENT, onOpen);
@@ -174,7 +179,7 @@ export default function ImageViewerHost() {
           disabled={scale <= MIN_SCALE}
           onClick={() => zoomBy(0.8)}
         >
-          <ChipIcon d="M5 12h14" />
+          <IconMinus />
         </button>
         <button
           type="button"
@@ -184,18 +189,20 @@ export default function ImageViewerHost() {
           disabled={scale >= MAX_SCALE}
           onClick={() => zoomBy(1.25)}
         >
-          <ChipIcon d="M12 5v14M5 12h14" />
+          <IconPlus />
         </button>
-        <button
-          type="button"
-          className="img-chip-btn"
-          title="下载原图"
-          aria-label="下载原图"
-          disabled={downloading}
-          onClick={download}
-        >
-          <ChipIcon d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" />
-        </button>
+        {canDownload ? (
+          <button
+            type="button"
+            className="img-chip-btn"
+            title="下载原图"
+            aria-label="下载原图"
+            disabled={downloading}
+            onClick={download}
+          >
+            <IconDownload />
+          </button>
+        ) : null}
         <button
           type="button"
           className="img-chip-btn"
@@ -203,27 +210,10 @@ export default function ImageViewerHost() {
           aria-label="关闭"
           onClick={close}
         >
-          <ChipIcon d="M6 6l12 12M18 6 6 18" />
+          <IconClose />
         </button>
       </div>
     </div>
   );
 }
 
-function ChipIcon({ d }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d={d} />
-    </svg>
-  );
-}

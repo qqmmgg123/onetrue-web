@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { apiUploadNoteImage } from "../lib/client-api";
 import { mediaDisplayUrl } from "../lib/media-url";
 import { deltaOpsFromBody, kStoredQuill } from "../lib/quill-body";
+import { openImageViewer } from "./ImageViewer";
 
 function rewriteHttpImages(root) {
   if (!root || typeof window === "undefined") return;
@@ -107,6 +108,89 @@ const QuillEditorField = forwardRef(function QuillEditorField(
       }
       return ops;
     },
+    getFormat() {
+      const q = quillRef.current;
+      if (!q) return {};
+      const range = q.getSelection(true);
+      if (!range) return {};
+      return q.getFormat(range) || {};
+    },
+    pickImage() {
+      const q = quillRef.current;
+      if (!q) return;
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/*";
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        try {
+          const { url } = await apiUploadNoteImage(file, {
+            kind: "note-images",
+          });
+          const range = q.getSelection(true);
+          const index =
+            range && typeof range.index === "number"
+              ? range.index
+              : Math.max(0, q.getLength() - 1);
+          q.insertEmbed(index, "image", url, "user");
+          q.insertText(index + 1, "\n", "user");
+          q.setSelection(index + 2, 0, "silent");
+          emitChange(q, onChangeRef.current);
+          requestAnimationFrame(() =>
+            rewriteHttpImages(q.root || editorRef.current),
+          );
+        } catch (e) {
+          window.alert(e?.message || "图片上传失败");
+        }
+      };
+      input.click();
+    },
+    insertDivider() {
+      const q = quillRef.current;
+      if (!q) return;
+      const range = q.getSelection(true);
+      const index =
+        range && typeof range.index === "number"
+          ? range.index
+          : Math.max(0, q.getLength() - 1);
+      q.insertEmbed(index, "divider", true, "user");
+      q.insertText(index + 1, "\n", "user");
+      q.setSelection(index + 2, 0, "silent");
+      emitChange(q, onChangeRef.current);
+    },
+    clearFormat() {
+      const q = quillRef.current;
+      if (!q) return;
+      const range = q.getSelection(true);
+      if (!range) return;
+      const len = range.length || 1;
+      q.removeFormat(range.index, len, "user");
+      emitChange(q, onChangeRef.current);
+    },
+    toggleFormat(name) {
+      const q = quillRef.current;
+      if (!q) return;
+      let range = q.getSelection(true);
+      if (!range) {
+        range = { index: Math.max(0, q.getLength() - 1), length: 0 };
+      }
+      const cur = q.getFormat(range) || {};
+      if (name === "header") {
+        q.formatLine(range.index, range.length, "header", cur.header === 1 ? false : 1);
+      } else if (name === "bold") {
+        q.format("bold", !cur.bold, "user");
+      } else if (name === "underline") {
+        q.format("underline", !cur.underline, "user");
+      } else if (name === "ordered") {
+        q.formatLine(range.index, range.length, "list", cur.list === "ordered" ? false : "ordered");
+      } else if (name === "bullet") {
+        q.formatLine(range.index, range.length, "list", cur.list === "bullet" ? false : "bullet");
+      } else if (name === "blockquote") {
+        q.formatLine(range.index, range.length, "blockquote", !cur.blockquote);
+      }
+      emitChange(q, onChangeRef.current);
+    },
     applyFormat(ops = {}) {
       const q = quillRef.current;
       if (!q) return;
@@ -168,6 +252,13 @@ const QuillEditorField = forwardRef(function QuillEditorField(
         import("quill/dist/quill.snow.css"),
       ]);
       if (cancelled || !editorRef.current || quillRef.current) return;
+      if (!Quill.imports?.["formats/divider"]) {
+        const BlockEmbed = Quill.import("blots/block/embed");
+        class DividerBlot extends BlockEmbed {}
+        DividerBlot.blotName = "divider";
+        DividerBlot.tagName = "hr";
+        Quill.register(DividerBlot);
+      }
 
       q = new Quill(editorRef.current, {
         theme: "snow",
@@ -230,6 +321,13 @@ const QuillEditorField = forwardRef(function QuillEditorField(
         requestAnimationFrame(() =>
           rewriteHttpImages(q.root || editorRef.current),
         );
+      });
+      q.root.addEventListener("click", (e) => {
+        const img = e.target?.closest?.("img");
+        if (!img) return;
+        openImageViewer(img.dataset.rawSrc || img.getAttribute("src"), {
+          download: Boolean(readOnlyRef.current),
+        });
       });
       if (readOnlyRef.current) q.enable(false);
       quillRef.current = q;

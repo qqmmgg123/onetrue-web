@@ -31,7 +31,7 @@ export async function generateMetadata({ params }) {
   const { profile } = await loadAuthor(id);
   const name = profile?.displayName || "作者";
   const titleWithBrand = `${name} · ${SITE_NAME}`;
-  const description = `${name}在醍醐分享的感悟与践行。`;
+  const description = `${name}在醍醐分享的文章与践行。`;
   const origin = resolveOrigin();
   const url = `${origin}${authorPath(id)}`;
   return {
@@ -77,12 +77,12 @@ export default async function AuthorPage({ params }) {
       />
       <article className="seo-article">
         <h1>{name}</h1>
-        <p>{articles.length} 篇感悟</p>
+        <p>{articles.length} 篇文章</p>
         <ul>
           {articles.slice(0, 50).map((a) => (
             <li key={a.id}>
               <a href={articleSharePath(a.id)}>
-                {displayTitle(a.title, a.body, "感悟", a.format)}
+                {displayTitle(a.title, a.body, "文章", a.format)}
               </a>
               <span> — {excerpt(a.body, 80)}</span>
             </li>

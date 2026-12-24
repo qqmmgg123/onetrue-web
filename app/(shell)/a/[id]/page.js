@@ -28,12 +28,12 @@ export async function generateMetadata({ params }) {
   const origin = siteOrigin();
   const article = await loadArticle(id);
   const bare = article
-    ? displayTitle(article.title, article.body, "感悟", article.format)
-    : "感悟";
+    ? displayTitle(article.title, article.body, "文章", article.format)
+    : "文章";
   const titleWithBrand = `${bare} · 醍醐`;
   const description = article
-    ? excerpt(article.body, 120) || "在醍醐觉照这篇感悟"
-    : "在醍醐觉照这篇感悟";
+    ? excerpt(article.body, 120) || "在醍醐觉照这篇文章"
+    : "在醍醐觉照这篇文章";
   const url = origin ? `${origin}${articleSharePath(id)}` : undefined;
   return {
     title: { absolute: titleWithBrand },

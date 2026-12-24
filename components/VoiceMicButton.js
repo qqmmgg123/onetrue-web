@@ -6,6 +6,7 @@ import {
   recordAndTranscribe,
   startWebDictation,
 } from "../lib/voice";
+import { IconMic } from "./icons";
 
 /**
  * 点按切换听写（对齐 App NoteMicButton）：
@@ -24,6 +25,7 @@ const VoiceMicButton = forwardRef(function VoiceMicButton(
     className = "",
     variant = "circle",
     idleMs = 5000,
+    onActiveChange,
   },
   ref,
 ) {
@@ -51,6 +53,9 @@ const VoiceMicButton = forwardRef(function VoiceMicButton(
     stopIfActive() {
       if (activeRef.current) hardStop();
     },
+    start() {
+      if (!activeRef.current) toggleDictation();
+    },
     get isActive() {
       return activeRef.current;
     },
@@ -60,6 +65,10 @@ const VoiceMicButton = forwardRef(function VoiceMicButton(
     return () => hardStop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    onActiveChange?.(active);
+  }, [active, onActiveChange]);
 
   async function toggleDictation() {
     if (disabled) return;
@@ -128,63 +137,10 @@ const VoiceMicButton = forwardRef(function VoiceMicButton(
         title={hint || (active ? "再点结束" : "听写")}
         onClick={toggleDictation}
       >
-        <MicIcon active={active} />
+        <IconMic size={20} />
       </button>
     </div>
   );
 });
-
-function MicIcon({ active }) {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
-      {active ? (
-        <>
-          <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
-          <path
-            d="M5 11a7 7 0 0 0 14 0"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-          <path
-            d="M12 18v3"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-        </>
-      ) : (
-        <>
-          <rect
-            x="9"
-            y="3"
-            width="6"
-            height="11"
-            rx="3"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-          />
-          <path
-            d="M5 11a7 7 0 0 0 14 0"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          />
-          <path
-            d="M12 18v3"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          />
-        </>
-      )}
-    </svg>
-  );
-}
 
 export default VoiceMicButton;

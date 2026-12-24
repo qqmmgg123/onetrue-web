@@ -8,7 +8,7 @@ import AvatarPreviewModal from "./AvatarPreviewModal";
 import UserAvatar from "./UserAvatar";
 
 /**
- * 作者 / 我的感悟 顶栏：头像 + 昵称 + 篇数。
+ * 作者 / 我的文章 顶栏：头像 + 昵称 + 篇数。
  * 点头像看全图；本人全图里可更换头像；他人页可留意。
  */
 export default function AuthorProfileHead({

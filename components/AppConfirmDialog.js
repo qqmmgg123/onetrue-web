@@ -1,9 +1,12 @@
 "use client";
 
+import { IconTrash } from "./icons";
+
 /**
  * 全站统一确认弹窗（对齐 App `app_confirm_dialog.dart`）。
  * tone: "neutral" | "danger"
  */
+
 export default function AppConfirmDialog({
   open,
   title,
@@ -33,15 +36,7 @@ export default function AppConfirmDialog({
       >
         {danger ? (
           <div className="app-confirm-icon" aria-hidden>
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M6 7h12M10 7V5h4v2m-6 0l1 12h6l1-12"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <IconTrash />
           </div>
         ) : null}
         <h2 className="app-confirm-title">{title}</h2>

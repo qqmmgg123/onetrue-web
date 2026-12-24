@@ -94,7 +94,7 @@ const NOW_TABS = [
   { id: "calendar", label: "日历" },
 ];
 
-/** 与 App 觉照 Tab 对齐（分享感悟走顶栏 +，不进 Tab） */
+/** 与 App 觉照 Tab 对齐（分享文章走顶栏 +，不进 Tab） */
 const EXPLORE_TABS = [
   { id: "market", label: "推荐" },
   { id: "follow", label: "留意" },
@@ -771,7 +771,7 @@ export default function AppShell() {
     try {
       const offset = reset ? 0 : thoughtsOffsetRef.current;
       const page = await fetchMyNotes({
-        kind: "thought",
+        pool: true,
         limit: 40,
         offset,
       });
@@ -1812,7 +1812,7 @@ export default function AppShell() {
             profiles={profiles}
             selectedId={selected?.id}
             onSelect={openArticle}
-            emptyText="还没有感悟，点左侧「分享感悟」写一篇"
+            emptyText="还没有文章，点左侧「分享文章」写一篇"
             wrapColumn={false}
             hasMore={mineHasMore}
             loadingMore={mineLoadingMore}
@@ -1990,7 +1990,7 @@ export default function AppShell() {
 
       <main className="main">
         {mode === "reader" ? null : (
-          <div className="main-head">
+          <div className={`main-head${mode === "compose" ? " compose-head" : ""}`}>
             <div className="main-head-left">
               <button
                 type="button"
@@ -2013,9 +2013,13 @@ export default function AppShell() {
                   <IconBack />
                 </button>
               ) : null}
-              <h2>{mainTitle}</h2>
+              {mode === "compose" ? null : <h2>{mainTitle}</h2>}
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div
+              className={mode === "compose" ? "compose-head-actions" : undefined}
+              id={mode === "compose" ? "compose-head-actions" : undefined}
+              style={{ display: "flex", gap: 8, alignItems: "center" }}
+            >
               {mode === "feed" && nav === "now" ? (
                 <button
                   type="button"
@@ -2031,8 +2035,8 @@ export default function AppShell() {
                 <button
                   type="button"
                   className="btn ghost icon-btn"
-                  title="分享感悟"
-                  aria-label="分享感悟"
+                  title="分享文章"
+                  aria-label="分享文章"
                   onClick={openInsightCompose}
                 >
                   <IconPlus />
@@ -2097,13 +2101,13 @@ export default function AppShell() {
                 const body = draft?.body || "";
                 const format = draft?.format || "quill";
                 let title = String(draft?.title || "").trim();
-                // 感悟标题必填：念头常无标题时用正文首行预填
+                // 文章标题必填：念头常无标题时用正文首行预填
                 if (!title && target === "insight") {
                   title = suggestNoteTitle({
                     title: "",
                     body,
                     format,
-                    fallback: "感悟",
+                    fallback: "文章",
                   });
                 }
                 const seed = {
@@ -2111,7 +2115,8 @@ export default function AppShell() {
                   body,
                   format,
                   kind: target,
-                  coverUrl: "",
+                  coverUrl: String(draft?.coverUrl || "").trim(),
+                  coverFile: draft?.coverFile || null,
                 };
                 const extras = { kind: target };
                 if (target === "practice") {
@@ -2123,7 +2128,7 @@ export default function AppShell() {
               }}
               onAddChapter={(parent) => {
                 if (!parent?.id) {
-                  showToast("请先保存感悟，再添加章节");
+                  showToast("请先保存文章，再添加章节");
                   return;
                 }
                 openCompose(null, {
@@ -2230,17 +2235,6 @@ export default function AppShell() {
                 await refreshExplore().catch(() => {});
                 await refreshMine().catch(() => {});
                 afterNoteSaved(note);
-              }}
-              onDeleted={async (note) => {
-                if (note?.parentUuid) {
-                  await reopenParentInsight(note.parentUuid);
-                  await refreshMine().catch(() => {});
-                  return;
-                }
-                exitComposeToOrigin(note);
-                await refreshHub().catch(() => {});
-                await refreshExplore().catch(() => {});
-                await refreshMine().catch(() => {});
               }}
             />
           ) : mode === "auth" ? (
@@ -2513,8 +2507,8 @@ export default function AppShell() {
               className="create-menu-item"
               onClick={() => pickCreateKind("insight")}
             >
-              <strong>感悟</strong>
-              <span className="sub">分享感悟</span>
+              <strong>文章</strong>
+              <span className="sub">分享文章</span>
             </button>
             <button
               type="button"
@@ -2543,9 +2537,15 @@ export default function AppShell() {
             aria-modal="true"
             aria-labelledby="leave-dialog-title"
           >
-            <h3 id="leave-dialog-title">内容可能丢失</h3>
+            <h3 id="leave-dialog-title">
+              {composeGuardRef.current?.leaveKind?.() === "update"
+                ? "有内容更改"
+                : "内容可能丢失"}
+            </h3>
             <p style={{ whiteSpace: "pre-line" }}>
-              {`离开当前${kindNoun(leaveKind)}可能丢失\n是否${kindActionLabel(leaveKind)}？`}
+              {composeGuardRef.current?.leaveKind?.() === "update"
+                ? "有内容更改，是否更新改动？"
+                : "离开当前编辑可能丢失\n是否暂存到念池？"}
             </p>
             <div className="leave-dialog-actions">
               <button
@@ -2555,7 +2555,11 @@ export default function AppShell() {
                 onClick={async () => {
                   setLeaveBusy(true);
                   try {
-                    await composeGuardRef.current?.save?.();
+                    if (composeGuardRef.current?.leaveKind?.() === "update") {
+                      await composeGuardRef.current?.save?.();
+                    } else {
+                      await composeGuardRef.current?.stash?.();
+                    }
                     await refreshHub().catch(() => {});
                     await refreshExplore().catch(() => {});
                     await refreshMine().catch(() => {});
@@ -2570,7 +2574,11 @@ export default function AppShell() {
                   }
                 }}
               >
-                {leaveBusy ? "处理中…" : "是"}
+                {leaveBusy
+                  ? "处理中…"
+                  : composeGuardRef.current?.leaveKind?.() === "update"
+                    ? "更新"
+                    : "暂存"}
               </button>
               <button
                 type="button"

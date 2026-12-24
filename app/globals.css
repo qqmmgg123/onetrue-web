@@ -336,8 +336,8 @@ html:has(.shell-host) body {
 }
 
 .side-nav-btn svg.nav-icon {
-  fill: currentColor;
-  stroke: none;
+  fill: none;
+  stroke: currentColor;
 }
 
 .side-nav-btn .avatar {
@@ -3228,17 +3228,52 @@ button.hub-row {
 .memo-pin-btn {
   width: 32px;
   height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 8px;
   background: transparent;
   cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-  opacity: 0.55;
+  color: #9a9a9a;
 }
 
 .memo-pin-btn.on {
-  opacity: 1;
+  color: #1a1a1a;
+}
+
+.done-check {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.done-check-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid #c4c4c4;
+  color: #b8b8b8;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.done-check:hover .done-check-dot {
+  border-color: #888;
+  color: #888;
+}
+
+.done-check.on .done-check-dot {
+  background: #1a1a1a;
+  border-color: #1a1a1a;
+  color: #fff;
 }
 
 .memo-pin-btn:hover {
@@ -4407,6 +4442,327 @@ button.hub-row {
   box-sizing: border-box;
 }
 
+/* 编辑页：整页不滚，各操作区固定占位；内容超出只在区内滚 */
+.compose-editor .note-editor-col {
+  height: 100%;
+}
+
+.main-head.compose-head {
+  border-bottom: 1px solid var(--line);
+}
+
+.compose-head-actions {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.compose-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.compose-rule {
+  flex: 0 0 auto;
+  height: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  width: 100%;
+}
+
+.compose-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.compose-mini-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.compose-cover-preview-wrap {
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  overflow: hidden;
+  background: #f0f0f0;
+}
+
+.compose-cover-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.compose-title-field {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 16px;
+}
+
+.compose-title-field input {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  padding: 8px 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.compose-title-field input:focus {
+  border-bottom-color: transparent;
+}
+
+.compose-editor .insight-chapters-field {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: visible;
+  padding: 6px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.compose-editor .insight-chapters-field.toc-open {
+  flex: 0 1 auto;
+  max-height: 32%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.compose-editor .insight-chapters-field.toc-open .insight-chapter-toc {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.compose-editor .insight-chapters-bar {
+  flex-wrap: nowrap;
+  min-height: 28px;
+  flex: 0 0 auto;
+}
+
+.compose-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.compose-editor .quill-with-mic {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.compose-editor .quill-with-mic .quill-host {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  background: transparent;
+  padding-bottom: 0;
+}
+
+.compose-editor .quill-host .ql-toolbar {
+  display: none;
+}
+
+.compose-editor .quill-host .ql-toolbar .ql-formats {
+  float: none;
+  display: inline-flex;
+  margin-right: 6px;
+}
+
+.compose-editor .quill-host .ql-container {
+  order: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  overflow: auto;
+  font-size: 16px;
+}
+
+.compose-editor .quill-host .ql-editor {
+  min-height: 100%;
+  padding: 8px 16px 44px;
+}
+
+.compose-editor .quill-mic-fab {
+  right: 16px;
+  bottom: 42px;
+}
+
+.compose-tax-bar {
+  flex: 0 0 auto;
+  max-height: 18%;
+  overflow: auto;
+  padding: 6px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.compose-tax-bar.menu-open {
+  overflow: visible;
+  position: relative;
+  z-index: 9;
+}
+
+.compose-tax-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.compose-tax-label {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.compose-tax-count {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.compose-board-pick {
+  position: relative;
+}
+
+.compose-board-menu {
+  position: absolute;
+  top: auto;
+  bottom: calc(100% + 4px);
+  left: 0;
+  min-width: 112px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: none;
+  z-index: 8;
+  padding: 4px;
+}
+
+.compose-board-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.compose-board-menu button.on,
+.compose-board-menu button:hover {
+  background: var(--hover);
+}
+
+.compose-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 999px;
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.compose-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.compose-chip.on {
+  background: #111;
+  border-color: #111;
+  color: #fff;
+}
+
+.compose-editor .schedule-opts {
+  flex: 0 1 auto;
+  max-height: 34%;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 6px 16px 4px;
+}
+
+.compose-editor .schedule-opts .field {
+  margin-bottom: 8px;
+}
+
+.compose-editor .schedule-opts .hint {
+  margin: 0 0 4px;
+}
+
+.compose-editor .note-editor-dock {
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  border-top: 1px solid var(--line);
+  background: #fff;
+  box-shadow: none;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+
+.compose-editor .note-editor-dock-inner {
+  max-width: none;
+  padding: 0;
+  gap: 6px;
+}
+
+.compose-editor .note-editor-dock .btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+
+.compose-editor .schedule-opts .chip {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
 .note-editor-aside {
   min-height: 0;
   height: 100%;
@@ -5428,6 +5784,7 @@ button.hub-row {
 .ql-editor img {
   max-width: 100%;
   border-radius: 8px;
+  cursor: zoom-in;
 }
 
 .reader-cover {
@@ -5599,4 +5956,309 @@ button.hub-row {
   width: 0;
   height: 0;
   display: none;
+}
+
+.compose-cover-thumb {
+  position: relative;
+  width: 120px;
+  height: 68px;
+  margin: 10px 16px 2px;
+  flex: 0 0 auto;
+}
+
+.compose-cover-thumb-btn {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f3f3f3;
+  cursor: zoom-in;
+}
+
+.compose-cover-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.compose-cover-clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  line-height: 24px;
+  padding: 0;
+}
+
+.compose-tool-rail {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 6px 8px 4px;
+  background: #fff;
+}
+
+.compose-tool-rail button {
+  border: 0;
+  background: transparent;
+  color: #222;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
+.compose-tool-rail button span {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.compose-tool-panel {
+  flex: 0 0 auto;
+  max-height: 46%;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: #fff;
+}
+
+.compose-format-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.compose-format-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 4px;
+  padding: 10px 10px 0;
+}
+
+.compose-format-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 8px 6px;
+  font-size: 13px;
+  color: #222;
+  white-space: nowrap;
+}
+
+.compose-format-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compose-format-row svg {
+  flex: 0 0 auto;
+}
+
+.compose-format-row.on {
+  background: #efefef;
+}
+
+.compose-tool-rail button svg {
+  display: block;
+}
+
+.note-editor-dock .btn svg {
+  vertical-align: -3px;
+  margin-right: 2px;
+}
+
+.compose-panel-cancel,
+.compose-panel-actions {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 6px 12px 8px;
+}
+
+.compose-voice-panel {
+  padding: 16px 16px 4px;
+}
+
+.compose-voice-wave {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.compose-voice-wave span {
+  width: 3px;
+  height: 40px;
+  border-radius: 2px;
+  background: #222;
+  opacity: 0.35;
+  transform: scaleY(0.08);
+  transition: transform 80ms linear;
+}
+
+.compose-voice-wave.on span {
+  opacity: 1;
+}
+
+.compose-voice-hint {
+  margin: 8px 0 0;
+  text-align: center;
+  color: #888;
+  font-size: 12px;
+}
+
+.compose-recommend {
+  padding-top: 12px;
+}
+
+.compose-recommend .compose-tax-label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.compose-tag-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 12px 0 0;
+  border: 0;
+  border-radius: 8px;
+  background: #f3f3f3;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+
+.compose-editor .compose-tax-bar {
+  max-height: none;
+  padding: 12px 16px 8px;
+}
+
+.compose-tax-bar .compose-panel-actions {
+  padding: 12px 0 0;
+}
+
+.compose-tax-bar .compose-panel-actions .btn {
+  white-space: nowrap;
+}
+
+.compose-editor .ql-editor hr {
+  border: 0;
+  border-top: 1px solid #e0e0e0;
+  margin: 12px 0;
+}
+
+@media (min-width: 861px) {
+  /* 右侧工具栏整列贴视口右缘（含顶部）；顶栏、正文、底栏在剩余宽度内同轴居中 */
+  .main:has(.compose-editor) {
+    padding-right: 280px;
+  }
+
+  .compose-editor .compose-tool-rail.wide,
+  .compose-editor .compose-tool-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 280px;
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+    background: #fff;
+    overflow: auto;
+    z-index: 20;
+    box-sizing: border-box;
+  }
+
+  .compose-editor .compose-tool-panel {
+    padding-bottom: 8px;
+  }
+
+  .compose-editor .compose-tool-rail.wide {
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    padding: 12px 8px;
+    gap: 4px;
+  }
+
+  .compose-editor .compose-tool-rail.wide button {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    padding: 10px 8px;
+  }
+
+  .compose-editor .compose-format-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 12px 8px 0;
+  }
+
+  .compose-editor .compose-format-row {
+    gap: 10px;
+    padding: 9px 10px;
+    font-size: 13px;
+  }
+
+  .compose-editor .compose-tool-panel.compose-tax-bar {
+    padding: 16px 14px 16px;
+  }
+
+  .compose-editor .compose-tax-bar .compose-board-menu {
+    top: calc(100% + 4px);
+    bottom: auto;
+  }
+
+  .compose-editor .compose-tax-bar .compose-panel-actions .btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .compose-editor .compose-tool-panel.insight-chapters-field,
+  .compose-editor .compose-tool-panel.insight-chapters-field.toc-open {
+    max-height: none;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 12px 12px 8px;
+  }
+
+  .compose-editor .insight-chapters-field .insight-chapters-bar {
+    flex-wrap: nowrap;
+  }
+
+  .compose-editor .insight-chapters-field .compose-mini-btn {
+    white-space: nowrap;
+  }
+
+  .compose-editor .insight-chapters-field.toc-open .insight-chapter-toc {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .compose-editor .compose-panel-cancel {
+    flex: 0 0 auto;
+    padding: 12px 8px 8px;
+  }
 }

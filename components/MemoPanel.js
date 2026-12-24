@@ -28,6 +28,7 @@ import AlmanacBanner from "./AlmanacBanner";
 import AppConfirmDialog from "./AppConfirmDialog";
 import PracticeDetailModal from "./PracticeDetailModal";
 import PracticeScopeDialog from "./PracticeScopeDialog";
+import { DoneCheck, IconPin } from "./icons";
 
 function memoExcerpt(n) {
   return excerpt(n.body || "", 180);
@@ -454,20 +455,10 @@ export default function MemoPanel({
                             togglePin(n);
                           }}
                         >
-                          {pinned ? "📌" : "📍"}
+                          <IconPin filled={pinned} />
                         </button>
                       ) : null}
-                      <label
-                        className="memo-done-check"
-                        title={done ? "取消办结" : "办结"}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={done}
-                          onChange={() => toggleDone(item)}
-                        />
-                      </label>
+                      <DoneCheck done={done} onToggle={() => toggleDone(item)} />
                     </div>
                   </div>
                 </div>

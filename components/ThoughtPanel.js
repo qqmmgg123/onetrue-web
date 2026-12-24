@@ -5,26 +5,10 @@ import { deleteNote, updateNote } from "../lib/api";
 import { displayTitle, excerpt, formatWhen } from "../lib/format";
 import { sortThoughtsForList } from "../lib/practice-list";
 import AppConfirmDialog from "./AppConfirmDialog";
+import { IconPin, IconTrash } from "./icons";
 
 function thoughtExcerpt(n) {
   return excerpt(n.body || "", 180);
-}
-
-function IconDelete() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="18"
-      height="18"
-      aria-hidden
-      focusable="false"
-    >
-      <path
-        fill="currentColor"
-        d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
-      />
-    </svg>
-  );
 }
 
 export default function ThoughtPanel({
@@ -177,7 +161,7 @@ export default function ThoughtPanel({
                       confirmDelete(n);
                     }}
                   >
-                    <IconDelete />
+                    <IconTrash />
                   </button>
                 </div>
               </div>
@@ -194,7 +178,7 @@ export default function ThoughtPanel({
                       togglePin(n);
                     }}
                   >
-                    {pinned ? "📌" : "📍"}
+                    <IconPin filled={pinned} />
                   </button>
                 </div>
               </div>

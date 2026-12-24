@@ -9,6 +9,11 @@ import {
   mapNote,
   recurFieldsFromBody,
 } from "../../../../lib/server/note-map";
+import {
+  taxonomyFromBody,
+  upsertArticleTags,
+  validateNoteWrite,
+} from "../../../../lib/server/note-taxonomy";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -133,7 +138,10 @@ export async function PATCH(request, { params }) {
       const rawTitle =
         body.title != null ? body.title : cur.title || "";
       if (nextKind === "insight" && !String(rawTitle || "").trim()) {
-        return NextResponse.json({ error: "感悟必须填写标题" }, { status: 400 });
+        const pooling = Boolean(body.inPool ?? body.in_pool);
+        if (!pooling) {
+          return NextResponse.json({ error: "请填写标题" }, { status: 400 });
+        }
       }
       patch.title = resolveNoteTitleForSave({
         kind: nextKind,
@@ -270,6 +278,22 @@ export async function PATCH(request, { params }) {
     } else if (body.listingStatus === "draft" || body.list === false) {
       listingStatus = "draft";
     }
+    const taxTouched =
+      body.board != null ||
+      body.tags != null ||
+      body.inPool != null ||
+      body.in_pool != null;
+    const tax = taxonomyFromBody({
+      board: body.board != null ? body.board : cur.board,
+      tags: body.tags != null ? body.tags : cur.tags,
+      inPool: body.inPool ?? body.in_pool ?? cur.in_pool,
+    });
+    if (taxTouched || body.listingStatus != null || body.list != null) {
+      patch.board = nextKind === "insight" ? tax.board : "";
+      patch.tags = nextKind === "insight" ? tax.tags : [];
+      patch.in_pool = tax.inPool;
+      if (tax.inPool) listingStatus = "draft";
+    }
     const nextParent =
       patch.parent_uuid !== undefined ? patch.parent_uuid : cur.parent_uuid;
     const isChapter = Boolean(nextParent);
@@ -279,7 +303,7 @@ export async function PATCH(request, { params }) {
       patch.cover_thumb_url = "";
       patch.parent_uuid = null;
     } else if (nextKind === "practice") {
-      // 践行可有封面；非感悟不上架
+      // 践行可有封面；非文章不上架
       listingStatus = "draft";
       patch.parent_uuid = null;
       if (isChapter) {
@@ -305,7 +329,7 @@ export async function PATCH(request, { params }) {
       const kind = nextKind;
       patch.title =
         kind === "insight"
-          ? "无标题感悟"
+          ? "无标题文章"
           : kind === "practice"
             ? "践行"
             : "念头";
@@ -313,6 +337,20 @@ export async function PATCH(request, { params }) {
 
     const text = patch.body != null ? patch.body : cur.body || "";
     const title = patch.title != null ? patch.title : cur.title || "";
+    const publishingInsight =
+      nextKind === "insight" && listingStatus === "listed" && !tax.inPool;
+    const writeErr = validateNoteWrite({
+      kind: nextKind,
+      title,
+      body: text,
+      format: nextFormat,
+      board: tax.board,
+      tags: tax.tags,
+      publishing: publishingInsight,
+    });
+    if (writeErr) {
+      return NextResponse.json({ error: writeErr }, { status: 400 });
+    }
     const plainProbe = String(text).trim();
     const looksEmpty =
       !plainProbe ||
@@ -361,6 +399,9 @@ export async function PATCH(request, { params }) {
       }
     }
     const saved = Array.isArray(rows) ? rows[0] : rows;
+    if (nextKind === "insight" && tax.tags.length) {
+      await upsertArticleTags(tax.tags, token);
+    }
 
     if (listingStatus === "listed") {
       try {

@@ -15,6 +15,7 @@ import {
 } from "../lib/ai-plain";
 import { noteDraftAi, visionUnderstand } from "../lib/api";
 import VoiceMicButton from "./VoiceMicButton";
+import { IconImage, IconArrowUp } from "./icons";
 
 const WELCOME =
   "我可以帮你改上方这篇：润色、排版、改形态/提醒/周期/上架…\n点右上角可开新对话；历史可切换，只属于这篇笔记。\n\n【说明】回复可能由 AI 生成，仅供参考，请自行审核后再发布。";
@@ -651,7 +652,7 @@ export default function NoteAiPanel({
                   aria-label="附图识图"
                   onClick={() => fileRef.current?.click()}
                 >
-                  <ImageIcon />
+                  <IconImage size={20} />
                 </button>
                 <VoiceMicButton
                   ref={micRef}
@@ -673,7 +674,7 @@ export default function NoteAiPanel({
                   aria-label="发送"
                   onClick={() => send()}
                 >
-                  <SendIcon />
+                  <IconArrowUp />
                 </button>
               </div>
             </div>
@@ -755,43 +756,3 @@ export default function NoteAiPanel({
   );
 }
 
-function ImageIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
-      <rect
-        x="3"
-        y="5"
-        width="18"
-        height="14"
-        rx="2"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-      />
-      <circle cx="9" cy="10" r="1.6" fill="currentColor" />
-      <path
-        d="m7 17 4-4 3 3 3-4 3 5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function SendIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-      <path
-        d="M12 19V5M12 5l-6 6M12 5l6 6"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
