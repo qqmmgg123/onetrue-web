@@ -8,6 +8,38 @@ import { articleSharePath } from "../lib/site";
 import { authorPath } from "../lib/shell-routes";
 import UserAvatar from "./UserAvatar";
 
+/** 搜索词在标题/摘要里加粗灰底标出（不区分大小写） */
+function Highlight({ text, term }) {
+  const s = String(text || "");
+  const t = String(term || "").trim();
+  if (!t) return s;
+  const lower = s.toLowerCase();
+  const key = t.toLowerCase();
+  const out = [];
+  let from = 0;
+  let i = lower.indexOf(key);
+  while (i >= 0) {
+    if (i > from) out.push(s.slice(from, i));
+    out.push(<mark key={i}>{s.slice(i, i + t.length)}</mark>);
+    from = i + t.length;
+    i = lower.indexOf(key, from);
+  }
+  if (from < s.length) out.push(s.slice(from));
+  return out;
+}
+
+/** 搜索命中在正文后段时，摘要从命中处附近截取 */
+function excerptAround(body, term, max) {
+  const plain = excerpt(body, 100000);
+  const t = String(term || "").trim().toLowerCase();
+  if (!t) return excerpt(body, max);
+  const i = plain.toLowerCase().indexOf(t);
+  if (i < 0 || i + t.length <= max) return excerpt(body, max);
+  const start = Math.max(0, i - Math.floor(max / 3));
+  const piece = plain.slice(start, start + max);
+  return `…${piece}${start + max < plain.length ? "…" : ""}`;
+}
+
 /** 与 App 一致：按容器宽度决定列数，卡片按序轮流入列（瀑布流）。 */
 function columnCountForWidth(w) {
   if (w >= 640) return 3;
@@ -21,6 +53,7 @@ function FeedCard({
   onSelect,
   onRemove,
   removeTitle,
+  highlight = "",
 }) {
   const title = displayTitle(a.title, a.body);
   const coverRaw = String(a.coverUrl || a.coverThumbUrl || "").trim();
@@ -80,10 +113,15 @@ function FeedCard({
           </div>
         ) : null}
         <div className="body">
-          <div className="card-title">{title}</div>
+          <div className="card-title">
+            <Highlight text={title} term={highlight} />
+          </div>
           {!hasCover && a.city ? <div className="card-city">{a.city}</div> : null}
           <div className="card-excerpt">
-            {excerpt(a.body, hasCover ? 100 : 180)}
+            <Highlight
+              text={excerptAround(a.body, highlight, hasCover ? 100 : 180)}
+              term={highlight}
+            />
           </div>
           {hasBodyImages ? (
             <>
@@ -163,6 +201,7 @@ export default function ArticleFeed({
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  highlight = "",
 }) {
   const rootRef = useRef(null);
   const sentinelRef = useRef(null);
@@ -240,6 +279,7 @@ export default function ArticleFeed({
                 onSelect={onSelect}
                 onRemove={onRemove}
                 removeTitle={removeTitle}
+                highlight={highlight}
               />
             ))}
           </div>

@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createNote,
   deleteNote,
+  fetchArticleBoards,
   fetchArticleById,
+  fetchArticleTags,
   fetchDismissedDefaultPracticeIds,
   fetchListedArticles,
   fetchFollowingArticles,
@@ -39,6 +41,7 @@ import { appDownloadHint, articleSharePath } from "../lib/site";
 import AboutPanel from "./AboutPanel";
 import ArticleFeed from "./ArticleFeed";
 import ArticleReader from "./ArticleReader";
+import ExploreFilterBar from "./ExploreFilterBar";
 import AuthPanel from "./AuthPanel";
 import AuthorProfileHead from "./AuthorProfileHead";
 import { useAuth } from "./AuthProvider";
@@ -47,6 +50,7 @@ import CalendarPanel, {
 } from "./CalendarPanel";
 import {
   IconBack,
+  IconSearch,
   IconDownload,
   IconLogin,
   IconMore,
@@ -145,6 +149,19 @@ export default function AppShell() {
   const [articlesLoadingMore, setArticlesLoadingMore] = useState(false);
   const articlesOffsetRef = useRef(0);
   const articlesBusyRef = useRef(false);
+  /** 推荐：版面 / 标签 / 搜索词（空=不过滤） */
+  const [exploreBoard, setExploreBoard] = useState("");
+  const [exploreTag, setExploreTag] = useState("");
+  const [exploreQuery, setExploreQuery] = useState("");
+  const [exploreSearchOpen, setExploreSearchOpen] = useState(false);
+  const [exploreFiltering, setExploreFiltering] = useState(false);
+  const [articleBoards, setArticleBoards] = useState([
+    { id: "insight", name: "感悟" },
+    { id: "classic", name: "经典" },
+  ]);
+  const [boardTags, setBoardTags] = useState({});
+  const exploreFilterRef = useRef({ board: "", tag: "", keyword: "" });
+  const exploreReqRef = useRef(0);
   const [mineArticles, setMineArticles] = useState([]);
   const [mineHasMore, setMineHasMore] = useState(false);
   const [mineLoadingMore, setMineLoadingMore] = useState(false);
@@ -527,47 +544,156 @@ export default function AppShell() {
     }
   }, [isLoggedIn, user?.id, readsHasMore, loadProfilesFor]);
 
-  const refreshExplore = useCallback(async () => {
-    setExploreLoading(true);
-    articlesBusyRef.current = true;
-    try {
-      const page = await fetchListedArticles({ offset: 0, limit: 30 });
-      const list = page?.articles || (Array.isArray(page) ? page : []);
-      list.sort((a, b) => articleHotScore(b) - articleHotScore(a));
-      setArticles(list);
-      setArticlesHasMore(Boolean(page?.hasMore));
-      articlesOffsetRef.current = page?.nextOffset || list.length;
-      await loadProfilesFor(list);
-    } finally {
-      articlesBusyRef.current = false;
-      setExploreLoading(false);
-    }
-  }, [loadProfilesFor]);
+  /** 搜索时标题命中排前，其余按热度 */
+  // 搜索结果已由服务端按相关度排好（标题 > 标签 > 正文/章节）
+  function sortExplore(list, keyword) {
+    if (String(keyword || "").trim()) return list;
+    return list.sort((a, b) => articleHotScore(b) - articleHotScore(a));
+  }
+
+  const refreshExplore = useCallback(
+    async ({ quiet = false } = {}) => {
+      const reqId = ++exploreReqRef.current;
+      const filter = exploreFilterRef.current;
+      if (quiet) setExploreFiltering(true);
+      else setExploreLoading(true);
+      articlesBusyRef.current = true;
+      try {
+        const load = () =>
+          fetchListedArticles({ offset: 0, limit: 30, ...filter });
+        let page;
+        try {
+          page = await load();
+        } catch (e) {
+          if (reqId !== exploreReqRef.current) return;
+          await new Promise((r) => setTimeout(r, 600));
+          if (reqId !== exploreReqRef.current) return;
+          try {
+            page = await load();
+          } catch (e2) {
+            if (reqId !== exploreReqRef.current) return;
+            if (quiet) {
+              setArticles([]);
+              setArticlesHasMore(false);
+              showToast(e2?.message || "加载失败，请稍后重试");
+              return;
+            }
+            throw e2;
+          }
+        }
+        if (reqId !== exploreReqRef.current) return;
+        const list = page?.articles || (Array.isArray(page) ? page : []);
+        sortExplore(list, filter.keyword);
+        setArticles(list);
+        setArticlesHasMore(Boolean(page?.hasMore));
+        articlesOffsetRef.current = page?.nextOffset || list.length;
+        await loadProfilesFor(list);
+      } finally {
+        if (reqId === exploreReqRef.current) {
+          articlesBusyRef.current = false;
+          setExploreLoading(false);
+          setExploreFiltering(false);
+        }
+      }
+    },
+    [loadProfilesFor, showToast],
+  );
 
   const loadMoreExplore = useCallback(async () => {
     if (!articlesHasMore || articlesBusyRef.current) return;
     articlesBusyRef.current = true;
     setArticlesLoadingMore(true);
+    const reqId = exploreReqRef.current;
+    const filter = exploreFilterRef.current;
     try {
       const page = await fetchListedArticles({
         offset: articlesOffsetRef.current,
         limit: 30,
+        ...filter,
       });
+      if (reqId !== exploreReqRef.current) return;
       const batch = page?.articles || [];
-      setArticles((prev) => {
-        const merged = mergeById(prev, batch);
-        merged.sort((a, b) => articleHotScore(b) - articleHotScore(a));
-        return merged;
-      });
+      setArticles((prev) => sortExplore(mergeById(prev, batch), filter.keyword));
       setArticlesHasMore(Boolean(page?.hasMore));
       articlesOffsetRef.current =
         page?.nextOffset || articlesOffsetRef.current + 30;
       await loadProfilesFor(batch);
     } finally {
-      articlesBusyRef.current = false;
+      if (reqId === exploreReqRef.current) articlesBusyRef.current = false;
       setArticlesLoadingMore(false);
     }
   }, [articlesHasMore, loadProfilesFor]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchArticleBoards()
+      .then((list) => {
+        if (!alive || !list?.length) return;
+        // 版面顺序：感悟在前，经典其次，其余按后台排序
+        const rank = (id) => (id === "insight" ? 0 : id === "classic" ? 1 : 2);
+        const sorted = [...list].sort(
+          (a, b) =>
+            rank(a.id) - rank(b.id) || (a.sortOrder || 0) - (b.sortOrder || 0),
+        );
+        setArticleBoards(sorted.map((b) => ({ id: b.id, name: b.name })));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (Object.prototype.hasOwnProperty.call(boardTags, exploreBoard)) {
+      return undefined;
+    }
+    let alive = true;
+    fetchArticleTags({ board: exploreBoard })
+      .then((tags) => {
+        if (alive) setBoardTags((m) => ({ ...m, [exploreBoard]: tags || [] }));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [exploreBoard, boardTags]);
+
+  useEffect(() => {
+    if (!(mode === "feed" && nav === "explore") || exploreSearchOpen) {
+      return undefined;
+    }
+    const onKey = (e) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = document.activeElement;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || el?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      if (exploreTab !== "market") {
+        setExploreTab("market");
+        syncUrl({ mode: "feed", nav: "explore", exploreTab: "market" });
+      }
+      setExploreSearchOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, nav, exploreTab, exploreSearchOpen]);
+
+  const exploreFilterBooted = useRef(false);
+  useEffect(() => {
+    exploreFilterRef.current = {
+      board: exploreBoard,
+      tag: exploreTag,
+      keyword: exploreQuery,
+    };
+    if (!exploreFilterBooted.current) {
+      exploreFilterBooted.current = true;
+      return;
+    }
+    refreshExplore({ quiet: true }).catch(() => {});
+  }, [exploreBoard, exploreTag, exploreQuery, refreshExplore]);
 
   const refreshMine = useCallback(async () => {
     if (!user?.id) {
@@ -1092,9 +1218,22 @@ export default function AppShell() {
       });
       fetchArticleById(origin.article.id)
         .then((live) => {
-          if (live) setSelected(live);
+          if (live) {
+            setSelected(live);
+            return;
+          }
+          setSelected(null);
+          setMode("feed");
+          setNav("explore");
+          showToast("该文章已下架");
         })
-        .catch(() => {});
+        .catch((e) => {
+          if (e?.status !== 404) return;
+          setSelected(null);
+          setMode("feed");
+          setNav("explore");
+          showToast(e.message || "该文章已下架");
+        });
       return;
     }
     if (origin?.type === "author" && origin.authorId) {
@@ -1226,6 +1365,15 @@ export default function AppShell() {
   }
 
   function afterNoteSaved(note) {
+    if (note?.inPool) {
+      clearCompose();
+      setSelected(null);
+      setNav("notes");
+      setMode("feed");
+      syncUrl({ mode: "feed", nav: "notes" });
+      refreshHub().catch(() => {});
+      return;
+    }
     exitComposeToOrigin(note);
   }
 
@@ -1476,6 +1624,11 @@ export default function AppShell() {
       if (tabId === "reads") refreshReads();
       if (tabId === "mine") refreshMine().catch(() => {});
     });
+  }
+
+  function openExploreSearch() {
+    if (exploreTab !== "market") openExploreTab("market");
+    setExploreSearchOpen(true);
   }
 
   function openInsightCompose() {
@@ -1821,17 +1974,70 @@ export default function AppShell() {
         </div>
       );
     }
+    const keyword = exploreQuery.trim();
+    const boardName =
+      articleBoards.find((b) => b.id === exploreBoard)?.name || "";
+    const emptyText = keyword
+      ? `没有找到与「${keyword}」相关的文章，换个词试试`
+      : exploreTag
+        ? `「${exploreTag}」标签下暂无文章`
+        : boardName
+          ? `「${boardName}」暂无文章`
+          : "暂无推荐文章";
     return (
-      <ArticleFeed
-        articles={filterList(articles)}
-        profiles={profiles}
-        selectedId={selected?.id}
-        onSelect={openArticle}
-        emptyText="暂无推荐文章"
-        hasMore={articlesHasMore}
-        loadingMore={articlesLoadingMore}
-        onLoadMore={loadMoreExplore}
-      />
+      <div className="explore-column">
+        <ExploreFilterBar
+          boards={articleBoards}
+          board={exploreBoard}
+          onBoard={(id) => {
+            setExploreBoard(id);
+            setExploreTag("");
+          }}
+          tags={boardTags[exploreBoard] || []}
+          tag={exploreTag}
+          onTag={setExploreTag}
+          searchOpen={exploreSearchOpen}
+          onCloseSearch={() => {
+            setExploreSearchOpen(false);
+            setExploreQuery("");
+          }}
+          query={exploreQuery}
+          onQuery={setExploreQuery}
+          hotTags={boardTags[""] || []}
+          onOpenArticle={(it) => openArticle({ id: it.id })}
+          onPickBoard={(id) => {
+            setExploreSearchOpen(false);
+            setExploreQuery("");
+            setExploreBoard(id);
+            setExploreTag("");
+          }}
+          onPickTag={(name) => {
+            const inBoard = (boardTags[exploreBoard] || []).some(
+              (t) => t.name === name,
+            );
+            setExploreSearchOpen(false);
+            setExploreQuery("");
+            if (!inBoard) setExploreBoard("");
+            setExploreTag(name);
+          }}
+        />
+        {exploreSearchOpen && !keyword ? null : exploreFiltering ? (
+          <div className="panel-loading">加载中…</div>
+        ) : (
+          <ArticleFeed
+            articles={articles}
+            profiles={profiles}
+            selectedId={selected?.id}
+            onSelect={openArticle}
+            emptyText={emptyText}
+            wrapColumn={false}
+            hasMore={articlesHasMore}
+            loadingMore={articlesLoadingMore}
+            onLoadMore={loadMoreExplore}
+            highlight={keyword}
+          />
+        )}
+      </div>
     );
   }
 
@@ -2031,6 +2237,17 @@ export default function AppShell() {
                   <IconPlus />
                 </button>
               ) : null}
+              {mode === "feed" && nav === "explore" && !exploreSearchOpen ? (
+                <button
+                  type="button"
+                  className="btn ghost icon-btn"
+                  title="搜索文章（/）"
+                  aria-label="搜索文章"
+                  onClick={openExploreSearch}
+                >
+                  <IconSearch />
+                </button>
+              ) : null}
               {mode === "feed" && nav === "explore" ? (
                 <button
                   type="button"
@@ -2150,7 +2367,7 @@ export default function AppShell() {
               }}
               onCreated={async (note) => {
                 // 先本地合并封面，避免刷新失败时列表空白封面
-                if (note?.id && note?.kind === "insight") {
+                if (note?.id && note?.kind === "insight" && !note?.inPool) {
                   const patch = (list) => {
                     const i = list.findIndex((a) => a.id === note.id);
                     if (i < 0) {
@@ -2195,7 +2412,12 @@ export default function AppShell() {
                 afterNoteSaved(note);
               }}
               onSaved={async (note) => {
-                if (note?.id) {
+                if (note?.id && note?.inPool) {
+                  const drop = (list) => list.filter((a) => a.id !== note.id);
+                  setMineArticles(drop);
+                  setArticles(drop);
+                  setSelected((cur) => (cur?.id === note.id ? null : cur));
+                } else if (note?.id) {
                   const merge = (list) =>
                     list.map((a) =>
                       a.id === note.id
@@ -2272,10 +2494,14 @@ export default function AppShell() {
               onToggleSide={toggleSide}
               onBack={goBack}
               sideExpanded={sideExpanded}
-              onEdit={() => {
+              onEdit={async () => {
                 if (!selected) return;
+                let full = null;
+                try {
+                  full = await fetchMyNote(selected.id);
+                } catch (_) {}
                 openCompose(
-                  {
+                  full || {
                     id: selected.id,
                     title: selected.title,
                     body: selected.body,
@@ -2300,7 +2526,7 @@ export default function AppShell() {
                   },
                   {
                     kind: "insight",
-                    parentUuid: selected.parentUuid || null,
+                    parentUuid: full?.parentUuid || selected.parentUuid || null,
                   },
                 );
               }}

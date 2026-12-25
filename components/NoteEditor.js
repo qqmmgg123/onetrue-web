@@ -5,6 +5,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -27,6 +28,7 @@ import {
 } from "./icons";
 import {
   createNote,
+  fetchArticleTags,
   fetchChapters,
   updateNote,
 } from "../lib/api";
@@ -98,6 +100,9 @@ import { openImageViewer } from "./ImageViewer";
 import ScheduleWhenFields from "./ScheduleWhenFields";
 import VoiceMicButton from "./VoiceMicButton";
 import VoiceWave from "./VoiceWave";
+
+const FALLBACK_RECOMMEND_TAGS = ["修行", "情感", "人生", "佛教"];
+const RECOMMEND_TAG_MAX = 8;
 
 function initialOffset(note, kind) {
   if (kind !== "practice") return 0;
@@ -220,11 +225,13 @@ const NoteEditor = forwardRef(function NoteEditor(
   const [boards, setBoards] = useState(ARTICLE_BOARDS_FALLBACK);
   const [board, setBoard] = useState(note?.board || "insight");
   const [tags, setTags] = useState(() => parseNoteTags(note?.tags));
+  const [hotTagNames, setHotTagNames] = useState([]);
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
   const [tagAskOpen, setTagAskOpen] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
+  const [stashBusy, setStashBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewPayload, setPreviewPayload] = useState(null);
@@ -491,6 +498,36 @@ const NoteEditor = forwardRef(function NoteEditor(
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (kind !== "insight") return undefined;
+    let cancelled = false;
+    fetchArticleTags({})
+      .then((list) => {
+        if (cancelled) return;
+        setHotTagNames(
+          (Array.isArray(list) ? list : []).map((t) => t?.name).filter(Boolean),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [kind]);
+
+  const recommendTags = useMemo(() => {
+    const chosen = new Set(tags.map((t) => t.toLowerCase()));
+    const seen = new Set();
+    const out = [];
+    for (const t of [...hotTagNames, ...FALLBACK_RECOMMEND_TAGS]) {
+      const k = t.toLowerCase();
+      if (chosen.has(k) || seen.has(k)) continue;
+      seen.add(k);
+      out.push(t);
+      if (out.length >= RECOMMEND_TAG_MAX) break;
+    }
+    return out;
+  }, [hotTagNames, tags]);
 
   useEffect(() => {
     let tries = 0;
@@ -842,8 +879,15 @@ const NoteEditor = forwardRef(function NoteEditor(
       (kind === "insight" || kind === "practice") && !isChapter;
     const uploadingCover = canHaveCover && Boolean(coverLocalFile);
     setBusyMessage(
-      uploadingCover ? "正在上传封面、发布…" : busyLabel(kind),
+      stash
+        ? uploadingCover
+          ? "正在上传封面、保存…"
+          : "正在保存…"
+        : uploadingCover
+          ? "正在上传封面、发布…"
+          : busyLabel(kind),
     );
+    setStashBusy(Boolean(stash));
     setBusy(true);
     try {
       // 与 App 一致：笔记/备忘无标题时用正文首行截取落库
@@ -1037,6 +1081,9 @@ const NoteEditor = forwardRef(function NoteEditor(
           ? await updateNote(note.id, payload)
           : await createNote(payload);
       }
+      if (stash && !saved?.inPool) {
+        throw new Error("未能放入念池");
+      }
       const titleForBaseline =
         resolvedTitle || String(title || "").trim();
       if (resolvedTitle && resolvedTitle !== String(title || "").trim()) {
@@ -1064,10 +1111,11 @@ const NoteEditor = forwardRef(function NoteEditor(
       }
       return saved;
     } catch (e) {
-      toast?.(e.message || `${kindActionLabel(kind)}失败`);
+      toast?.(e.message || (stash ? "保存失败" : `${kindActionLabel(kind)}失败`));
       throw e;
     } finally {
       setBusy(false);
+      setStashBusy(false);
       setBusyMessage("");
     }
   }
@@ -1238,7 +1286,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             ) : null}
             <div className="compose-panel-cancel">
               <button type="button" className="btn ghost" onClick={closeToolPanel}>
-                取消
+                关闭
               </button>
             </div>
           </div>
@@ -1538,7 +1586,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             </div>
             <div className="compose-panel-cancel">
               <button type="button" className="btn ghost" onClick={closeToolPanel}>
-                取消
+                关闭
               </button>
             </div>
           </div>
@@ -1598,7 +1646,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             </div>
             <div className="compose-panel-cancel">
               <button type="button" className="btn ghost" onClick={closeToolPanel}>
-                取消
+                关闭
               </button>
             </div>
           </div>
@@ -1632,7 +1680,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             </div>
             <div className="compose-panel-cancel">
               <button type="button" className="btn ghost" onClick={closeToolPanel}>
-                取消
+                关闭
               </button>
             </div>
           </div>
@@ -1690,19 +1738,17 @@ const NoteEditor = forwardRef(function NoteEditor(
             <div className="compose-recommend">
               <span className="compose-tax-label">推荐标签（点击添加）</span>
               <div className="compose-tax-row">
-                {["修行", "情感", "人生", "佛教"]
-                  .filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase()))
-                  .map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      className="compose-chip"
-                      disabled={editorLocked}
-                      onClick={() => addTagName(t)}
-                    >
-                      {t}
-                    </button>
-                  ))}
+                {recommendTags.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className="compose-chip"
+                    disabled={editorLocked}
+                    onClick={() => addTagName(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
               </div>
             </div>
             <input
@@ -1721,7 +1767,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             />
             <div className="compose-panel-actions">
               <button type="button" className="btn ghost" onClick={closeToolPanel}>
-                取消
+                关闭
               </button>
               <button
                 type="button"
@@ -1817,7 +1863,11 @@ const NoteEditor = forwardRef(function NoteEditor(
               disabled={busy || aiBusy}
               onClick={() => handleSave({ stash: true }).catch(() => {})}
             >
-              {!note?.id || note?.inPool ? "暂存念池" : "放入念池"}
+              {stashBusy
+                ? "保存中"
+                : !note?.id || note?.inPool
+                  ? "暂存念池"
+                  : "放入念池"}
             </button>
           ) : null}
           {kind === "insight" ? (
@@ -1858,7 +1908,7 @@ const NoteEditor = forwardRef(function NoteEditor(
             disabled={busy || aiBusy}
             onClick={() => handleSave().catch(() => {})}
           >
-            {busy ? busyLabel(kind) : action}
+            {busy && !stashBusy ? busyLabel(kind) : action}
           </button>
         </div>
       </div>

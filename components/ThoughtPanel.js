@@ -188,7 +188,7 @@ export default function ThoughtPanel({
       </div>
       {list.length === 0 ? (
         <div className="empty" style={{ paddingTop: 8 }}>
-          还没有念头。点左侧「＋ 新念头」写一条。
+          念池还是空的。点左侧「＋ 新念头」写一条。
         </div>
       ) : null}
       {loadingMore ? (

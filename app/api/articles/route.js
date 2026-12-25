@@ -20,6 +20,9 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const city = searchParams.get("city") || "";
   const ownerId = searchParams.get("ownerId") || "";
+  const board = searchParams.get("board") || "";
+  const tag = searchParams.get("tag") || "";
+  const q = searchParams.get("q") || "";
   const accessToken = readAccessToken(request);
   const hasOffset = searchParams.has("offset") || searchParams.has("limit");
   const offset = Number(searchParams.get("offset") || 0);
@@ -29,6 +32,9 @@ export async function GET(request) {
     const result = await fetchListedArticlesServer({
       city,
       ownerId,
+      board,
+      tag,
+      q,
       accessToken,
       offset,
       limit,

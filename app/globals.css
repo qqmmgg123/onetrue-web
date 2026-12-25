@@ -5539,6 +5539,332 @@ button.hub-row {
   font-size: 13px;
 }
 
+/* 觉照推荐：版面 / 标签 / 搜索（黑白灰） */
+.explore-filter {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding: 8px 16px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.explore-boards,
+.explore-tags {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.explore-boards::-webkit-scrollbar,
+.explore-tags::-webkit-scrollbar {
+  display: none;
+}
+
+.explore-board {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: #333;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.explore-board:hover {
+  background: var(--surface);
+}
+
+.explore-board.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.explore-tag,
+.explore-chip {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.explore-tag::before {
+  content: "#";
+  margin-right: 2px;
+  color: #aaa;
+}
+
+.explore-tag:hover,
+.explore-chip:hover {
+  color: var(--ink);
+  background: #ececee;
+}
+
+.explore-tag.active {
+  background: #444;
+  color: #fff;
+}
+
+.explore-tag.active::before {
+  color: #ccc;
+}
+
+.explore-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.explore-search-box {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.explore-search-box:focus-within {
+  background: #ececee;
+}
+
+.explore-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.explore-search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.explore-search-clear {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: #d6d6d8;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.explore-search-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+.explore-search-cancel {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.explore-suggest {
+  padding: 8px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.explore-suggest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.explore-suggest-head button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.explore-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.explore-suggest-empty {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+  padding: 16px 0;
+}
+
+.explore-search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.explore-drop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid var(--line, #e5e5e7);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.explore-drop-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.explore-drop-item.active {
+  background: var(--surface);
+}
+
+.explore-drop-item svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.explore-drop-badge {
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #ececee;
+  color: var(--muted);
+}
+
+.explore-drop-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explore-drop-meta {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.explore-drop mark {
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.explore-hot-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 16px;
+}
+
+.explore-hot-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.explore-hot-list button:hover {
+  background: var(--surface);
+}
+
+.explore-hot-rank {
+  width: 16px;
+  flex: 0 0 auto;
+  text-align: center;
+  font-size: 13px;
+  color: #aaa;
+  font-weight: 600;
+}
+
+.explore-hot-rank.top {
+  color: var(--ink);
+}
+
+.explore-hot-term {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-card mark {
+  background: #e6e6e8;
+  color: inherit;
+  font-weight: 600;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
 .feed-card {
   position: relative;
   display: flex;

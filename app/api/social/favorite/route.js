@@ -58,7 +58,7 @@ export async function GET(request) {
     });
   }
   // 删文/改类型后收藏记录仍保留；点开再提示已删除或已下架。
-  const favSelect = `${ARTICLE_SELECT},kind`;
+  const favSelect = `${ARTICLE_SELECT},kind,in_pool`;
   const rows = await restGet(
     `/notes?select=${encodeURIComponent(favSelect)}&id=in.(${ids.join(",")})&deleted_at=is.null`,
     { accessToken: token },
@@ -68,7 +68,7 @@ export async function GET(request) {
     const id = String(r?.id || "");
     if (!id) continue;
     const rk = String(r.kind || "");
-    if (rk !== "insight" && rk !== "article") {
+    if ((rk !== "insight" && rk !== "article") || r.in_pool) {
       byId[id] = {
         id,
         title: String(r.title || "").trim() || "已下架的文章",

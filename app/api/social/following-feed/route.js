@@ -56,7 +56,7 @@ export async function GET(request) {
     });
   }
   const rows = await restGet(
-    `/notes?select=${encodeURIComponent(ARTICLE_SELECT)}&deleted_at=is.null&kind=eq.insight&parent_uuid=is.null&owner_id=in.(${ids.join(",")})&order=listed_at.desc.nullslast&offset=${offset}&limit=${pageSize + 1}`,
+    `/notes?select=${encodeURIComponent(ARTICLE_SELECT)}&deleted_at=is.null&kind=eq.insight&listing_status=eq.listed&in_pool=eq.false&parent_uuid=is.null&owner_id=in.(${ids.join(",")})&order=listed_at.desc.nullslast&offset=${offset}&limit=${pageSize + 1}`,
     { accessToken: token },
   );
   const list = rows || [];
