@@ -4,6 +4,12 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { apiUploadNoteImage } from "../lib/client-api";
 import { mediaDisplayUrl } from "../lib/media-url";
 import { deltaOpsFromBody, kStoredQuill } from "../lib/quill-body";
+import {
+  displayText,
+  ensureHanConverters,
+  hansForSave,
+  isHant,
+} from "../lib/han-script";
 import { openImageViewer } from "./ImageViewer";
 
 function rewriteHttpImages(root) {
@@ -28,10 +34,28 @@ const TOOLBAR = [
   ["clean"],
 ];
 
+function hantOps(ops) {
+  if (!isHant()) return ops;
+  return (ops || []).map((op) =>
+    typeof op?.insert === "string"
+      ? { ...op, insert: displayText(op.insert) }
+      : op,
+  );
+}
+
+function hansOps(ops) {
+  if (!isHant()) return ops;
+  return (ops || []).map((op) =>
+    typeof op?.insert === "string"
+      ? { ...op, insert: hansForSave(op.insert) }
+      : op,
+  );
+}
+
 function emitChange(q, onChange) {
   if (!q || !onChange) return;
-  const next = q.getContents()?.ops || [];
-  const plain = q.getText().replace(/\n+$/, "");
+  const next = hansOps(q.getContents()?.ops || []);
+  const plain = hansForSave(q.getText().replace(/\n+$/, ""));
   onChange(next, plain);
 }
 
@@ -60,10 +84,10 @@ const QuillEditorField = forwardRef(function QuillEditorField(
   useImperativeHandle(ref, () => ({
     getPlain() {
       const q = quillRef.current;
-      return q ? q.getText().replace(/\n+$/, "") : "";
+      return q ? hansForSave(q.getText().replace(/\n+$/, "")) : "";
     },
     getOps() {
-      return quillRef.current?.getContents()?.ops || [{ insert: "\n" }];
+      return hansOps(quillRef.current?.getContents()?.ops || [{ insert: "\n" }]);
     },
     insertText(text) {
       const q = quillRef.current;
@@ -74,12 +98,13 @@ const QuillEditorField = forwardRef(function QuillEditorField(
         range && typeof range.index === "number"
           ? range.index
           : Math.max(0, q.getLength() - 1);
-      q.insertText(index, t, "user");
-      q.setSelection(index + t.length, 0, "silent");
+      const shown = displayText(t);
+      q.insertText(index, shown, "user");
+      q.setSelection(index + shown.length, 0, "silent");
       emitChange(q, onChangeRef.current);
     },
     replacePlain(plain) {
-      const text = String(plain || "");
+      const text = displayText(String(plain || ""));
       const withNl = text.endsWith("\n") ? text : `${text}\n`;
       const ops = [{ insert: withNl }];
       const q = quillRef.current;
@@ -99,7 +124,7 @@ const QuillEditorField = forwardRef(function QuillEditorField(
     },
     replaceDelta(delta) {
       const opsIn = Array.isArray(delta) ? delta : delta?.ops || [];
-      const ops = opsIn.length ? opsIn : [{ insert: "\n" }];
+      const ops = hantOps(opsIn.length ? opsIn : [{ insert: "\n" }]);
       const q = quillRef.current;
       if (q) {
         skipSeedSyncRef.current += 1;
@@ -250,6 +275,7 @@ const QuillEditorField = forwardRef(function QuillEditorField(
       const [{ default: Quill }] = await Promise.all([
         import("quill"),
         import("quill/dist/quill.snow.css"),
+        isHant() ? ensureHanConverters() : Promise.resolve(),
       ]);
       if (cancelled || !editorRef.current || quillRef.current) return;
       if (!Quill.imports?.["formats/divider"]) {
@@ -312,11 +338,39 @@ const QuillEditorField = forwardRef(function QuillEditorField(
           },
         },
       });
-      const ops = deltaOpsFromBody(seedRef.current.body, seedRef.current.format);
+      const ops = hantOps(
+        deltaOpsFromBody(seedRef.current.body, seedRef.current.format),
+      );
       q.setContents(ops, "silent");
       rewriteHttpImages(q.root || editorRef.current);
+      let composing = false;
+      const paintHant = () => {
+        if (!isHant() || composing || !q) return;
+        const cur = q.getContents()?.ops || [];
+        const next = hantOps(cur);
+        if (JSON.stringify(next) === JSON.stringify(cur)) return;
+        const sel = q.getSelection();
+        q.setContents(next, "silent");
+        if (sel) {
+          const max = Math.max(0, q.getLength() - 1);
+          q.setSelection(
+            Math.min(sel.index, max),
+            Math.min(sel.length, Math.max(0, max - sel.index)),
+            "silent",
+          );
+        }
+      };
+      q.root.addEventListener("compositionstart", () => {
+        composing = true;
+      });
+      q.root.addEventListener("compositionend", () => {
+        composing = false;
+        paintHant();
+        emitChange(q, onChangeRef.current);
+      });
       q.on("text-change", (_delta, _old, source) => {
         if (source !== "user") return;
+        paintHant();
         emitChange(q, onChangeRef.current);
         requestAnimationFrame(() =>
           rewriteHttpImages(q.root || editorRef.current),
@@ -364,9 +418,9 @@ const QuillEditorField = forwardRef(function QuillEditorField(
       skipSeedSyncRef.current -= 1;
       return;
     }
-    const ops = deltaOpsFromBody(body, format);
-    const cur = JSON.stringify(q.getContents()?.ops || []);
-    const next = JSON.stringify(ops);
+    const ops = hantOps(deltaOpsFromBody(body, format));
+    const cur = JSON.stringify(hansOps(q.getContents()?.ops || []));
+    const next = JSON.stringify(hansOps(ops));
     if (cur !== next) {
       q.setContents(ops, "silent");
       emitChange(q, onChangeRef.current);

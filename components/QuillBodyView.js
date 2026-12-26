@@ -10,6 +10,11 @@ import {
   plainTextFromBody,
 } from "../lib/quill-body";
 import { openImageViewer } from "./ImageViewer";
+import {
+  displayText,
+  ensureHanConverters,
+  isHant,
+} from "../lib/han-script";
 
 function rewriteBodyImages(root, listMode) {
   if (!root || typeof window === "undefined") return;
@@ -38,6 +43,7 @@ export default function QuillBodyView({
   showPinyin = false,
   listMode = false,
   zoomable = false,
+  skipConvert = false,
 }) {
   const onImageClick = zoomable
     ? (e) => {
@@ -76,6 +82,7 @@ export default function QuillBodyView({
       const [{ default: Quill }] = await Promise.all([
         import("quill"),
         import("quill/dist/quill.snow.css"),
+        isHant() && !skipConvert ? ensureHanConverters() : Promise.resolve(),
       ]);
       if (cancelled || !hostRef.current) return;
       hostRef.current.innerHTML = "";
@@ -84,10 +91,12 @@ export default function QuillBodyView({
         readOnly: true,
         modules: { toolbar: false },
       });
-      quillRef.current.setContents(
-        { ops: deltaOpsFromBody(body, format) },
-        "silent",
+      const ops = deltaOpsFromBody(body, format).map((op) =>
+        typeof op?.insert === "string"
+          ? { ...op, insert: skipConvert ? op.insert : displayText(op.insert) }
+          : op,
       );
+      quillRef.current.setContents({ ops }, "silent");
       requestAnimationFrame(() => {
         if (cancelled) return;
         rewriteBodyImages(quillRef.current?.root || hostRef.current, listMode);
@@ -99,7 +108,7 @@ export default function QuillBodyView({
       cancelled = true;
       quillRef.current = null;
     };
-  }, [body, format, plain, showPinyin, listMode]);
+  }, [body, format, plain, showPinyin, listMode, skipConvert]);
 
   if (!plain.trim()) {
     if (!emptyText) return null;
@@ -110,6 +119,7 @@ export default function QuillBodyView({
     return (
       <div
         className={`quill-host quill-host-ro quill-body-view quill-body-pinyin${zoomCls} ${className}`.trim()}
+      data-hans={skipConvert ? "" : undefined}
         onClick={onImageClick}
       >
         <div
@@ -123,6 +133,7 @@ export default function QuillBodyView({
   return (
     <div
       className={`quill-host quill-host-ro quill-body-view${zoomCls} ${className}`.trim()}
+      data-hans={skipConvert ? "" : undefined}
       onClick={onImageClick}
     >
       {!quillReady && staticHtml ? (

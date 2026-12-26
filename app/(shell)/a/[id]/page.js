@@ -103,7 +103,7 @@ export default async function ArticleSharePage({ params }) {
       />
       {/* 可见 SSR 正文：无 JS / 爬虫可读；有壳层时由 AppShell 盖住 */}
       <article className="seo-article">
-        <h1>{title}</h1>
+        <h1 data-hans={article.bodyHant ? "" : undefined}>{title}</h1>
         {authorName ? (
           <p className="seo-author">
             {authorHref ? <a href={authorHref}>{authorName}</a> : authorName}
@@ -111,6 +111,7 @@ export default async function ArticleSharePage({ params }) {
         ) : null}
         <div
           className="seo-body quill-body-view"
+          data-hans={article.bodyHant ? "" : undefined}
           dangerouslySetInnerHTML={{ __html: bodyHtml || "<p></p>" }}
         />
         {chapters.length ? (
@@ -119,7 +120,7 @@ export default async function ArticleSharePage({ params }) {
             <ol>
               {chapters.map((c, i) => (
                 <li key={c.id}>
-                  <a href={articleSharePath(c.id)}>
+                  <a href={articleSharePath(c.id)} data-hans={c.titleHant ? "" : undefined}>
                     {i + 1}. {c.title}
                   </a>
                 </li>

@@ -1,6 +1,7 @@
 import "./globals.css";
 import { rootMetadata, resolveOrigin, siteJsonLd } from "../lib/seo";
 import ImageViewerHost from "../components/ImageViewer";
+import HanScriptRoot from "../components/HanScriptRoot";
 
 export const metadata = rootMetadata();
 
@@ -20,8 +21,10 @@ export default function RootLayout({ children }) {
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
-        <div className="app-root">{children}</div>
-        <ImageViewerHost />
+        <HanScriptRoot>
+          <div className="app-root">{children}</div>
+          <ImageViewerHost />
+        </HanScriptRoot>
       </body>
     </html>
   );

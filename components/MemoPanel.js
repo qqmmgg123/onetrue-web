@@ -28,7 +28,7 @@ import AlmanacBanner from "./AlmanacBanner";
 import AppConfirmDialog from "./AppConfirmDialog";
 import PracticeDetailModal from "./PracticeDetailModal";
 import PracticeScopeDialog from "./PracticeScopeDialog";
-import { DoneCheck, IconPin } from "./icons";
+import { DoneCheck, IconPin, IconTrash } from "./icons";
 
 function memoExcerpt(n) {
   return excerpt(n.body || "", 180);
@@ -313,63 +313,81 @@ export default function MemoPanel({
                     >
                       {title}
                     </button>
-                    <div
-                      className="memo-card-more-wrap"
-                      ref={menuId === menuKey ? menuRef : null}
-                    >
-                      <button
-                        type="button"
-                        className="memo-card-more"
-                        aria-label="更多"
-                        title="更多"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMenuId((id) => (id === menuKey ? "" : menuKey));
-                        }}
+                    {mode === PRACTICE_LIST_COMPLETED ? (
+                      <div className="memo-card-more-wrap">
+                        <button
+                          type="button"
+                          className="memo-card-more memo-card-delete"
+                          aria-label="删除"
+                          title="删除"
+                          disabled={busyId === n.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            askDelete(n, item.occurrenceAt);
+                          }}
+                        >
+                          <IconTrash />
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        className="memo-card-more-wrap"
+                        ref={menuId === menuKey ? menuRef : null}
                       >
-                        ⋮
-                      </button>
-                      {menuId === menuKey ? (
-                        <div className="memo-card-menu" role="menu">
-                          {!done ? (
+                        <button
+                          type="button"
+                          className="memo-card-more"
+                          aria-label="更多"
+                          title="更多"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuId((id) => (id === menuKey ? "" : menuKey));
+                          }}
+                        >
+                          ⋮
+                        </button>
+                        {menuId === menuKey ? (
+                          <div className="memo-card-menu" role="menu">
+                            {!done ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setMenuId("");
+                                  onEdit?.(n);
+                                }}
+                              >
+                                编辑
+                              </button>
+                            ) : null}
+                            {recurringActive ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  endSeries(n);
+                                }}
+                              >
+                                结束周期
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               role="menuitem"
+                              disabled={busyId === n.id}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setMenuId("");
-                                onEdit?.(n);
+                                askDelete(n, item.occurrenceAt);
                               }}
                             >
-                              编辑
+                              删除
                             </button>
-                          ) : null}
-                          {recurringActive ? (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                endSeries(n);
-                              }}
-                            >
-                              结束周期
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={busyId === n.id}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              askDelete(n, item.occurrenceAt);
-                            }}
-                          >
-                            删除
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
                   {hasCover || summary ? (
                     <button

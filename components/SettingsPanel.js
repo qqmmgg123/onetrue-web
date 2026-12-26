@@ -5,6 +5,7 @@ import { uploadMyAvatar, upsertMyProfile } from "../lib/api";
 import { appDownloadHint } from "../lib/site";
 import AvatarCropModal from "./AvatarCropModal";
 import { useAuth } from "./AuthProvider";
+import { ScriptSwitch } from "./HanScriptRoot";
 import AuthPanel from "./AuthPanel";
 import UserAvatar from "./UserAvatar";
 
@@ -115,6 +116,7 @@ export default function SettingsPanel({ toast }) {
         保存昵称
       </button>
 
+      <ScriptSwitch />
       <div className="settings-list" style={{ marginTop: 28 }}>
         <a href="/download">
           <span>{appDownloadHint()}</span>

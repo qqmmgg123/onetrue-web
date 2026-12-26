@@ -14,6 +14,12 @@ import {
   upsertMyRead,
 } from "../lib/api";
 import { displayTitle, formatWhen } from "../lib/format";
+import {
+  classicBody,
+  classicTitle,
+  hasClassicOriginal,
+  isHant,
+} from "../lib/han-script";
 import { coverDisplayUrl, mediaDisplayUrl } from "../lib/media-url";
 import { upsertArticleReadLocal } from "../lib/recent-reads";
 import { authorPath } from "../lib/shell-routes";
@@ -75,6 +81,7 @@ export default function ArticleReader({
   const [tocOpen, setTocOpen] = useState(false);
   const [showPinyin, setShowPinyin] = useState(false);
   const [copyMode, setCopyMode] = useState(false);
+  const [hant, setHant] = useState(false);
   const [deleteAsk, setDeleteAsk] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const inputRef = useRef(null);
@@ -88,6 +95,27 @@ export default function ArticleReader({
   const isChapter = Boolean(article?.parentUuid);
   const chapterIndex = article?.chapterIndex || null;
   const chapterTotal = article?.chapterTotal || chapters.length || 0;
+
+  useEffect(() => {
+    setHant(isHant());
+  }, [article?.id]);
+
+  useEffect(() => {
+    const orig = hasClassicOriginal(article, hant);
+    if (!orig) {
+      delete document.documentElement.dataset.hansTitle;
+      return undefined;
+    }
+    const shown = displayTitle(
+      classicTitle(article, hant),
+      classicBody(article, hant),
+    );
+    document.title = `${shown} · 醍醐`;
+    document.documentElement.dataset.hansTitle = "1";
+    return () => {
+      delete document.documentElement.dataset.hansTitle;
+    };
+  }, [article, hant]);
 
   useEffect(() => {
     if (!article?.id) return;
@@ -231,7 +259,9 @@ export default function ArticleReader({
     return <div className="empty">选择一篇文章开始阅读</div>;
   }
 
-  const title = displayTitle(article.title, article.body);
+  const original = hasClassicOriginal(article, hant);
+  const body = classicBody(article, hant);
+  const title = displayTitle(classicTitle(article, hant), body);
   const isMine = user?.id && user.id === article.ownerId;
   const showMoreMenu = Boolean(isMine || onReport);
 
@@ -372,7 +402,7 @@ export default function ArticleReader({
                 </button>
                 <ReadAloudButton
                   title={title}
-                  body={article.body}
+                  body={body}
                   format={article.format}
                   iconOnly
                   className="head-icon-btn"
@@ -537,24 +567,38 @@ export default function ArticleReader({
               </div>
             ) : null}
             {showPinyin ? (
-              <PinyinTitle title={title} />
+              <span
+                key={original ? "orig" : "simp"}
+                data-hans={original ? "" : undefined}
+              >
+                <PinyinTitle title={title} />
+              </span>
             ) : (
-              <h1 className="reader-title">{title}</h1>
+              <h1
+                key={original ? "orig" : "simp"}
+                className="reader-title"
+                data-hans={original ? "" : undefined}
+              >
+                {title}
+              </h1>
             )}
 
             <div className="reader-body">
               {copyMode ? (
-                <CopyPractice
-                  body={article.body}
-                  format={article.format}
-                  showPinyin={showPinyin}
-                  onExit={() => setCopyMode(false)}
-                />
+                <div data-hans={original ? "" : undefined}>
+                  <CopyPractice
+                    body={body}
+                    format={article.format}
+                    showPinyin={showPinyin}
+                    onExit={() => setCopyMode(false)}
+                  />
+                </div>
               ) : (
                 <QuillBodyView
-                  body={article.body}
+                  body={body}
                   format={article.format}
                   showPinyin={showPinyin}
+                  skipConvert={original}
                   zoomable
                 />
               )}
@@ -752,7 +796,15 @@ export default function ArticleReader({
                           {c.id === article.id ? (
                             <span className="insight-chapter-toc-item">
                               <span className="idx">{i + 1}</span>
-                              <span className="ttl">{c.title}（当前）</span>
+                              <span className="ttl">
+                                <span
+                                  key={hant && c.titleHant ? "orig" : "simp"}
+                                  data-hans={hant && c.titleHant ? "" : undefined}
+                                >
+                                  {hant && c.titleHant ? c.titleHant : c.title}
+                                </span>
+                                （当前）
+                              </span>
                             </span>
                           ) : (
                             <a
@@ -761,7 +813,13 @@ export default function ArticleReader({
                               onClick={(e) => onChapterClick(e, c.id)}
                             >
                               <span className="idx">{i + 1}</span>
-                              <span className="ttl">{c.title}</span>
+                              <span
+                                key={hant && c.titleHant ? "orig" : "simp"}
+                                className="ttl"
+                                data-hans={hant && c.titleHant ? "" : undefined}
+                              >
+                                {hant && c.titleHant ? c.titleHant : c.title}
+                              </span>
                             </a>
                           )}
                         </li>

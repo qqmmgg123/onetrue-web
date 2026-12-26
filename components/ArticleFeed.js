@@ -2,6 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { excerpt, displayTitle } from "../lib/format";
+import {
+  classicBody,
+  classicTitle,
+  hasClassicOriginal,
+  isHant,
+} from "../lib/han-script";
 import { imageUrlsFromBody } from "../lib/quill-body";
 import { bodyThumbUrl, coverListUrl, mediaDisplayUrl } from "../lib/media-url";
 import { articleSharePath } from "../lib/site";
@@ -55,7 +61,13 @@ function FeedCard({
   removeTitle,
   highlight = "",
 }) {
-  const title = displayTitle(a.title, a.body);
+  const [hant, setHant] = useState(false);
+  useEffect(() => {
+    setHant(isHant());
+  }, []);
+  const original = hasClassicOriginal(a, hant);
+  const shownBody = classicBody(a, hant);
+  const title = displayTitle(classicTitle(a, hant), shownBody);
   const coverRaw = String(a.coverUrl || a.coverThumbUrl || "").trim();
   const coverSrc = coverRaw ? coverListUrl(coverRaw) : "";
   const hasCover = Boolean(coverSrc);
@@ -113,13 +125,21 @@ function FeedCard({
           </div>
         ) : null}
         <div className="body">
-          <div className="card-title">
+          <div
+            key={original ? "orig-title" : "simp-title"}
+            className="card-title"
+            data-hans={original ? "" : undefined}
+          >
             <Highlight text={title} term={highlight} />
           </div>
           {!hasCover && a.city ? <div className="card-city">{a.city}</div> : null}
-          <div className="card-excerpt">
+          <div
+            key={original ? "orig-excerpt" : "simp-excerpt"}
+            className="card-excerpt"
+            data-hans={original ? "" : undefined}
+          >
             <Highlight
-              text={excerptAround(a.body, highlight, hasCover ? 100 : 180)}
+              text={excerptAround(shownBody, highlight, hasCover ? 100 : 180)}
               term={highlight}
             />
           </div>

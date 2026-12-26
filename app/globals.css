@@ -2095,6 +2095,37 @@ button.hub-row {
   border-color: var(--ink);
 }
 
+.script-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 4px;
+  font-size: 14px;
+}
+
+.script-switch-btns {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.script-switch-btns button {
+  border: 0;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.script-switch-btns button.on {
+  background: #111;
+  color: #fff;
+}
+
 .settings-list {
   border-top: 1px solid var(--line);
 }
@@ -3352,6 +3383,18 @@ button.hub-row {
 .memo-card-more:hover {
   background: var(--hover);
   color: var(--ink);
+}
+
+.memo-card-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.memo-card-delete:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .memo-card-menu {

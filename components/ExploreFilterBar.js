@@ -7,6 +7,11 @@ import {
   recordSearch,
 } from "../lib/api";
 import { IconClose, IconSearch } from "./icons";
+import {
+  ensureHanConverters,
+  hansForSave,
+  isHant,
+} from "../lib/han-script";
 
 const HISTORY_KEY = "tihu.explore.search.history";
 const HISTORY_MAX = 10;
@@ -77,11 +82,12 @@ export default function ExploreFilterBar({
 
   useEffect(() => {
     if (!searchOpen) return;
-    setInput(query);
+    setInput(isHant() ? hansForSave(query) : query);
     setDropOpen(!query);
     queueMicrotask(() => inputRef.current?.focus());
     let alive = true;
     setHistory(readLocalHistory());
+    if (isHant()) ensureHanConverters().catch(() => {});
     fetchSearchSuggest({})
       .catch(
         () =>
@@ -108,7 +114,7 @@ export default function ExploreFilterBar({
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
-  const typed = input.trim();
+  const typed = (isHant() ? hansForSave(input) : input).trim();
 
   const boardHits = useMemo(() => {
     if (!typed) return [];
@@ -159,11 +165,12 @@ export default function ExploreFilterBar({
   }
 
   function changeInput(v) {
-    setInput(v);
+    const next = isHant() ? hansForSave(v) : v;
+    setInput(next);
     setActive(-1);
     setDropOpen(true);
-    loadSuggest(v);
-    if (!v.trim() && query) onQuery?.("");
+    loadSuggest(next);
+    if (!next.trim() && query) onQuery?.("");
   }
 
   function remember(term) {
@@ -181,7 +188,8 @@ export default function ExploreFilterBar({
   }
 
   function runSearch(term) {
-    const t = String(term || "").trim();
+    const raw = String(term || "").trim();
+    const t = isHant() ? hansForSave(raw) : raw;
     window.clearTimeout(timerRef.current);
     setInput(t);
     setDropOpen(false);

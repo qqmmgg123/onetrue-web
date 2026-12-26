@@ -2,6 +2,7 @@
 
 import { ICP_LICENSE } from "../lib/legal-content";
 import { appDownloadHint } from "../lib/site";
+import { ScriptSwitch } from "./HanScriptRoot";
 
 /** 「其他 → 关于我们」 */
 export default function AboutPanel() {
@@ -16,6 +17,7 @@ export default function AboutPanel() {
       <p className="hint">
         记录念头与践行，觉照他人分享的文章。Web 与 App 数据互通。
       </p>
+      <ScriptSwitch />
       <div className="settings-list" style={{ marginTop: 16 }}>
         <a href="/legal/terms">
           <span>用户协议</span>
